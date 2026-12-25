@@ -16,9 +16,9 @@ You can also double-click **Start-XVPN.cmd**. First setup needs internet access 
 
 The launcher keeps the app and data under this checkout. See the [standalone setup guide](docs/standalone.md) for downloads, offline preparation and troubleshooting. Keep `runtime\` private. Never commit profiles, backups, logs or subscription URLs.
 
-## Home in v0.1.23
+## Home in v0.1.24
 
-**Auto** opens on every launch with a 60-second upload and download graph, the power button, Tunnel Entire System and System Proxy. Enabled network controls turn light green. The flag uses the country in the server label. It does not measure the exit IP.
+**Auto** opens on every launch with a 60-second upload and download graph, the power button, Tunnel Entire System and System Proxy. Enabled network controls use a translucent light-green glass style. Under the connection status, compact country flags switch among up to three servers beside a minimal inline Auto-switch toggle. Each flag uses the country in the server label; it does not measure the exit IP.
 
 XVPN restores saved measurements from the local database and selects the highest-ranked eligible server immediately. If you quit while connected, XVPN tries the best saved server on the next launch. Disconnect before quitting to start offline. Minimizing to the tray leaves your session running. The first launch of a fresh checkout starts offline.
 
@@ -32,7 +32,7 @@ Results appear as each server responds. The best result can change during speed 
 
 **Auto-switch** starts enabled each launch. While connected, XVPN checks latency through the active local proxy every 10 minutes by default, using a small request to Google’s connectivity check. A failed check or latency of 350 ms or more triggers a second check 30 seconds later. Two poor results trigger a full test. A completed scan can only switch after sustained poor results and only to a freshly tested server at 200 ms or less that scores at least 20 points higher. Stricter limits in **Settings → Testing** still apply. A single slow scan or an incomplete refresh cannot switch servers.
 
-Select any of the top three available servers in Auto to connect immediately, or turn off Auto-switch to keep manual control. Manual speed tests and full ranking refreshes use bandwidth, up to 12 downloads of about 6 MB each per run plus retries.
+Click any of the compact server flags under the status in Auto to connect immediately (hover for server name and latency), or turn off the inline Auto-switch toggle to keep manual control. Manual speed tests and full ranking refreshes use bandwidth, up to 12 downloads of about 6 MB each per run plus retries.
 
 **Activity** opens on the right in Simple and Advanced. It groups the last 50 to 300 requests by destination, with separate VPN, bypass and blocked filters. Rates describe the VPN route. Transfer totals are aggregate VPN and bypass data reported by Xray since launch. Xray access lines do not include bytes per destination. Pause freezes this panel independently of the detailed log.
 
@@ -53,7 +53,7 @@ The footer shows the running version and download and upload rates. The tray and
 - **Routing** controls the default profile and domain overrides. **Testing** controls the schedule, latency batch size, maximum delay for automatic selection, minimum improvement and scoring weights.
 - **Backup** saves a protected `.xvpn` file with the profile database, subscriptions, routing, custom configurations and preferences. Keep it private. Windows protects it for this account on this computer. Disconnect before loading. Review the counts and confirm replacement. XVPN exits and applies the backup the next time it starts. If Home cannot open, the next start recovers the previous configuration. Logs and session activity are excluded.
 
-## Prototype v0.1.23
+## Prototype v0.1.24
 
 Open `xvpn-prototype.html` in Edge. The settings tabs cover appearance, network, routing, tests, subscriptions and backups. The offline prototype uses synthetic data and a separate JSON format. Its files cannot be loaded by the Windows application. The prototype runs locally and is separate from the desktop app.
 
@@ -120,8 +120,8 @@ dotnet run --project tools/HomeSmoke -c Release
 dotnet run --project tools/HomeSmoke -c Release -- --startup
 dotnet run --project tools/HomeSmoke -c Release -- --profiles
 dotnet run --project tools/HomeSmoke -c Release -- --check-xray
-dotnet publish src/XVPN.App/XVPN.App.csproj -c Release -o dist/XVPN-0.1.23
-& .\dist\XVPN-0.1.23\XVPN.exe --verify-bootstrap | Out-String
+dotnet publish src/XVPN.App/XVPN.App.csproj -c Release -o dist/XVPN-0.1.24
+& .\dist\XVPN-0.1.24\XVPN.exe --verify-bootstrap | Out-String
 ```
 
 The **--check-xray** option asks the installed Xray to validate the generated test batches offline over stdin. It reports aggregate counts without opening tunnels or checking server reachability. The **--profiles** check returns a nonzero exit code if any profile cannot generate an Xray configuration. Bootstrap verification requires the XVPN app to be closed.

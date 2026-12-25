@@ -133,7 +133,7 @@ internal static class Program
             while (await browser.ExecuteScriptAsync("document.querySelector('#app.god #activeName')?.textContent === 'Local sample 203' && document.querySelector('#dailyDelay').textContent === '23 ms' && document.querySelector('#rankingAge').textContent.includes('2 working')").WaitAsync(timeout.Token) != "true")
                 await Task.Delay(20, timeout.Token);
             var ready = clock.ElapsedMilliseconds;
-            if (await browser.ExecuteScriptAsync("document.querySelector('#dailyAutoBest').getAttribute('aria-checked') === 'true' && document.querySelectorAll('.daily-choice').length === 2 && document.querySelector('.daily-choice').dataset.id === 'sample-203'") != "true")
+            if (await browser.ExecuteScriptAsync("!document.querySelector('.daily-picks') && !!document.querySelector('.hero-meta #dailyChoices') && document.querySelector('#dailyAutoBest').getAttribute('aria-checked') === 'true' && document.querySelectorAll('.daily-choice').length === 2 && document.querySelector('.daily-choice').dataset.id === 'sample-203' && document.querySelector('.daily-choice').textContent === ''") != "true")
                 throw new Exception("Missing cached quick choices or auto-switch default");
             if (controller.IsConnected || (await controller.GetSnapshotAsync()).JobActive) throw new Exception("Startup made an unsolicited connection or test");
             await browser.ExecuteScriptAsync("document.querySelector('[data-mode=simple]').click()");

@@ -235,7 +235,8 @@
     if (!button) return;
     const hint = !state.autoBestEnabled ? "Off" : !state.nextTest ? "Check every " + options.interval + " min while connected" :
       "Every " + options.interval + " min · Next " + new Date(state.nextTest).toTimeString().slice(0,5);
-    for (const toggle of [button,byId("dailyAutoBest")]) {
+    for (const toggle of [button, byId("dailyAutoBest")]) {
+      if (!toggle) continue;
       toggle.setAttribute("aria-checked", String(state.autoBestEnabled));
       toggle.title = hint + ". Switch only after two poor tests and a much better result. Speed tests use bandwidth.";
     }
@@ -850,10 +851,15 @@
     }
   }
 
-  function dailyFlag(server) {
-    if (!server || !options.showFlags) return "";
-    const cc = server.countryCode;
-    if (!cc || cc === "UN") return svgIcon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20",16);
+  function dailyIcon(server) {
+    if (!server) return "";
+    const cc = String(server.countryCode || "").trim().toUpperCase().slice(0, 2);
+    if (!cc || cc === "UN") {
+      return svgIcon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20", 15);
+    }
+    if (!options.showFlags) {
+      return '<span class="flag flag-code" aria-hidden="true">' + esc(cc) + '</span>';
+    }
     return flagHtml(cc);
   }
 
@@ -862,16 +868,32 @@
     if (performance.now() < holdRankingUntil) return scheduleServerListRefresh();
     const list = byId("dailyChoices");
     if (!list) return;
-    const choices = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
-      && (!state.hideNoTls || s.encrypted)).slice(0,3);
+    const eligible = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
+      && (!state.hideNoTls || s.encrypted));
+    const target = dailyServer();
+    let choices;
+    if (eligible.length) {
+      const pinned = (state.connected || state.connecting || state.cleanupPending) ? target : null;
+      choices = pinned && !eligible.some(s => s.indexId === pinned.indexId)
+        ? [pinned, ...eligible.slice(0, 2)]
+        : eligible.slice(0, 3);
+    } else {
+      const fallback = state.servers.filter(s => testable(s) && s.delayMs == null
+        && (!state.hideNoTls || s.encrypted));
+      choices = target
+        ? [target, ...fallback.filter(s => s.indexId !== target.indexId)].slice(0, 3)
+        : fallback.slice(0, 3);
+    }
     const html = choices.map(s => {
       const current = state.connected && state.activeIndexId === s.indexId;
-      const label = (current ? "Connected to " : state.connected ? "Switch to " : "Connect to ") + s.remarks + " · " + s.delayMs + " ms";
-      return '<button class="daily-choice" data-action="connect-picked" data-id="' + esc(s.indexId) + '" ' +
+      const selected = !state.connected && target?.indexId === s.indexId;
+      const metric = s.delayMs > 0 ? " · " + Math.round(s.delayMs) + " ms" : "";
+      const label = (current ? "Connected to " : state.connected ? "Switch to " : "Connect to ") + s.remarks + metric;
+      return '<button type="button" class="daily-choice' + (selected ? " is-target" : "") +
+        '" data-action="connect-picked" data-id="' + esc(s.indexId) + '" ' +
         'title="' + esc(label) + '" aria-label="' + esc(label) + '" aria-current="' + current + '"' +
         (current || state.connecting || state.cleanupPending ? " disabled" : "") + '>' +
-        dailyFlag(s) + '<span class="trunc">' + esc(s.remarks) + '</span><small class="num">' +
-        s.delayMs + ' ms</small></button>';
+        dailyIcon(s) + '</button>';
     }).join("");
     // Retain focus and avoid replacing buttons on every traffic tick.
     if (list.dataset.previous === html) return;
@@ -919,7 +941,6 @@
       const name = byId("activeName");
       name.textContent = s?.remarks || (state.servers.length ? "Choose a server or refresh" : "Add a connection");
       name.title = s?.remarks || "";
-      byId("dailyFlag").innerHTML = dailyFlag(s);
     }
   }
 
@@ -933,7 +954,12 @@
         '</button>' +
         '<div class="hero-meta">' +
           '<div class="status-line"><span class="status-icon" aria-hidden="true">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z",21) + '<svg class="status-mark" viewBox="0 0 24 24"><path id="statusMark"/></svg></span><span id="statusText" role="status">Disconnected</span></div>' +
-          '<div class="hero-sub"><span id="dailyFlag" class="daily-only"></span><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
+          '<div class="daily-bar daily-only">' +
+            '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
+            '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
+              '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
+          '</div>' +
+          '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
           '<div class="speed-pair num">' +
             '<span class="dl" id="downSpeed">↓ 0.0 MB/s</span>' +
             '<span class="ul" id="upSpeed">↑ 0.0 MB/s</span>' +
@@ -952,11 +978,6 @@
       '</div>' +
       '<div id="bannerHost" class="banner-host"></div>' +
       '<div id="toastHost" class="toast-host"></div>' +
-      '<section class="daily-picks" aria-label="Top connections">' +
-        '<div class="daily-picks-head"><b>Top connections</b>' +
-          '<button type="button" class="auto-best" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
-          'Auto-switch<span class="sw-track" aria-hidden="true"></span></button></div>' +
-        '<div id="dailyChoices"></div></section>' +
       dailyChartHtml() +
       '<div class="ranking-line"><span id="rankingAge"></span><button id="dailyRefresh" data-action="run-update">Refresh</button></div>' +
 

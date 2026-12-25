@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>XVPN 0.1.23 · Interactive prototype</title>
+<title>XVPN 0.1.24 · Interactive prototype</title>
 <!--
   Offline XVPN design based on Windows v0.1.4. Before a new revision, run tools/New-PrototypeVersion.ps1 -Version <next>.
   Search for EDIT HOME, EDIT SETTINGS, renderServerRowHtml or renderLogFeedHtml.
@@ -1476,12 +1476,12 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .god.off .power-btn{color:var(--c-ok);background:#15302d}
 .god .power-btn svg{width:35%;height:auto}
 .god .power-btn .daily-only{font-size:clamp(12px,1.15rem,15px);font-weight:600}
-.god .hero-meta{flex:0 1 auto;min-width:0;max-width:min(54%,440px)}
+.god .hero-meta{flex:0 1 auto;min-width:0;max-width:440px}
 .god .hero .status-line{font-size:clamp(20px,4cqw,32px);letter-spacing:-.03em;padding:0;line-height:1.28}
-.god .hero-sub{margin-top:8px;gap:5px 10px;display:flex;align-items:center;flex-wrap:wrap;font-size:clamp(13px,1.3rem,17px)}
-.god #activeName{display:block;color:var(--c-fg);font-weight:600;max-width:100%}
-.god #dailyDelay{color:var(--c-dim);font-variant-numeric:tabular-nums}
-.god #clock{flex-basis:100%;font-size:clamp(12px,1.12rem,15px);color:var(--c-dim);white-space:normal}
+.god .hero-sub{margin-top:6px;gap:4px 8px;display:flex;align-items:center;flex-wrap:wrap;font-size:clamp(12px,1.15rem,15px)}
+.god #activeName,.god #dailyDelay{display:none}
+.god .hero-meta:not(:has(.daily-choice)) #activeName{display:block;color:var(--c-dim);font-weight:500;max-width:100%}
+.god #clock{flex-basis:100%;font-size:clamp(11.5px,1.1rem,14px);color:var(--c-dim);white-space:normal}
 .god .daily-traffic,.god .pad-block:has(.switch-row),.god .ranking-line{width:min(90%,720px);margin-inline:auto}
 .god .daily-traffic{order:0;display:flex;flex-direction:column;flex:1.2 0 auto;min-height:171px;max-height:360px;gap:10px;padding-block:12px 18px}
 .daily-rates{display:grid;grid-template-columns:1fr 1fr}
@@ -1506,19 +1506,33 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .preference:has(:is([data-setting=tunEnabled],[data-setting=sysProxyEnabled])){
   border:1px solid transparent;border-radius:9px;padding-inline:10px;margin-bottom:5px
 }
+.sw{
+  transition:background-color .16s,border-color .16s,box-shadow .16s,color .16s;
+}
 .sw[aria-pressed=true],
 .preference:has(:is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked){
-  background:#b9efd5;color:#103a2d;border-color:#72d3aa
+  background-color:rgba(52,211,153,.16);
+  background-image:linear-gradient(145deg,rgba(167,243,208,.18) 0%,rgba(52,211,153,.05) 55%,rgba(16,185,129,.12) 100%);
+  color:#ecfdf5;
+  border-color:rgba(110,231,183,.42);
+  box-shadow:inset 0 1px 0 rgba(236,253,245,.20),0 6px 20px -8px rgba(16,185,129,.28);
+  backdrop-filter:blur(10px) saturate(130%);
 }
 .sw[aria-pressed=true]:hover,
 .preference:has(:is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked):hover{
-  background:#cef8e2;border-color:#8ceabc
+  background-color:rgba(52,211,153,.22);
+  background-image:linear-gradient(145deg,rgba(167,243,208,.24) 0%,rgba(52,211,153,.08) 55%,rgba(16,185,129,.16) 100%);
+  border-color:rgba(167,243,208,.60);
+  box-shadow:inset 0 1px 0 rgba(236,253,245,.28),0 8px 24px -8px rgba(16,185,129,.36);
 }
 .switch-row .sw[aria-pressed=true] small,
-.preference:has(:is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked) small{color:#235643}
+.preference:has(:is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked) small{color:#a7f3d0}
 .switch-row .sw[aria-pressed=true] .sw-track,
-.preference :is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked{background:#11765a}
-.preference :is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked::after{background:white}
+.preference :is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked{
+  background:#22c58b;
+  box-shadow:0 0 10px rgba(52,211,153,.32);
+}
+.preference :is([data-setting=tunEnabled],[data-setting=sysProxyEnabled]):checked::after{background:#fff}
 
 .god .ranking-line{order:2;display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--c-dim);padding:4px 0 10px;font-size:clamp(12px,1.13rem,15px)}
 #dailyRefresh{padding:7px 4px;color:var(--c-info);font-weight:600}
@@ -1553,39 +1567,101 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
   .god .ranking-line{padding:0}
   .god .daily-traffic{min-height:145px;padding-block:4px 6px}
 }
-.daily-picks{display:none}
-.god .daily-picks{display:block;flex:none;order:-1;width:min(90%,720px);margin-inline:auto;padding-bottom:8px}
-.daily-picks-head{display:flex;align-items:center;justify-content:space-between;color:var(--c-dim);font-size:clamp(12px,1.15rem,16px)}
-.daily-picks-head b{font-weight:600}
-#dailyAutoBest{display:flex;flex:0 0 auto;min-height:36px;font-weight:600;color:var(--c-fg);gap:8px}
-#dailyAutoBest[aria-checked=true]{color:#79e6bc}
-#dailyAutoBest:hover{color:#fff}
-#dailyChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
-#dailyChoices:empty::after{content:"No eligible results yet";color:var(--c-dim);font-size:12px}
-.daily-choice{
-  min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;
-  min-height:46px;padding:8px 11px;text-align:left;background:var(--c-pop);border:1px solid var(--c-bd);
-  border-radius:10px;font-size:clamp(13px,1.15rem,16px);font-weight:600
+.god .daily-bar{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 10px;
+  margin-top:8px;
 }
-.daily-choice .trunc{grid-column:2}
-.daily-choice small{grid-column:3;color:var(--c-dim);font-size:clamp(11px,1.05rem,14px);white-space:nowrap;font-weight:500}
-.daily-choice:not(:disabled):hover{background:var(--c-sec);border-color:#628098}
-.daily-choice[aria-current=true]{opacity:1;color:#92edce;background:#193731;border-color:#396f5e}
-.daily-choice[aria-current=true] small{color:#80deba}
-#dailyFlag:empty{display:none}
-#dailyFlag .flag{width:24px;height:16px}
-#dailyFlag svg,.daily-choice svg{color:var(--c-dim)}
-@container (max-width:640px){
-  .god .daily-picks{width:92%}
-  #dailyChoices{gap:5px}
-  .daily-choice{grid-template-columns:auto minmax(0,1fr);gap:2px 6px;padding:6px 7px;font-size:12px}
-  .daily-choice small{grid-column:2;grid-row:2}
-  .daily-choice .flag{width:17px;height:12px}
-  .daily-choice .trunc:first-child,.daily-choice .trunc:first-child+small{grid-column:1/-1}
+#dailyChoices{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+#dailyChoices:empty{display:none}
+.daily-choice{
+  display:inline-grid;
+  place-items:center;
+  width:32px;
+  height:24px;
+  padding:0;
+  border-radius:6px;
+  background:rgba(23,31,43,.72);
+  border:1px solid rgba(148,163,184,.24);
+  color:var(--c-dim);
+  opacity:.72;
+  transition:opacity .14s,border-color .14s,background .14s,box-shadow .14s,transform .12s;
+}
+.daily-choice .flag{width:20px;height:14px;border-radius:2.5px}
+.daily-choice svg{color:currentColor}
+.daily-choice:not(:disabled):hover{
+  opacity:1;
+  color:var(--c-fg);
+  background:var(--c-sec);
+  border-color:rgba(148,163,184,.55);
+  transform:translateY(-1px);
+}
+.daily-choice.is-target{
+  opacity:1;
+  color:var(--c-fg);
+  background:rgba(52,211,153,.12);
+  border-color:rgba(52,211,153,.48);
+}
+.daily-choice[aria-current=true]{
+  opacity:1;
+  color:#86efac;
+  background:rgba(52,211,153,.18);
+  border-color:rgba(52,211,153,.72);
+  box-shadow:0 0 0 2px rgba(52,211,153,.18);
+}
+#dailyChoices:not(:empty)+.daily-auto{
+  padding-left:10px;
+  border-left:1px solid rgba(148,163,184,.22);
+  border-radius:0 6px 6px 0;
+}
+.daily-auto{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:24px;
+  padding:2px 4px;
+  border-radius:6px;
+  font-size:clamp(11px,1.08rem,13.5px);
+  font-weight:600;
+  color:var(--c-dim);
+  white-space:nowrap;
+  transition:color .14s;
+}
+.daily-auto:hover{color:var(--c-fg)}
+.daily-auto[aria-checked=true]{color:#86efac}
+.daily-auto-track{
+  width:24px;
+  height:14px;
+  padding:2px;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--c-dim) 38%,var(--c-sec));
+  flex:none;
+  transition:background .15s;
+}
+.daily-auto-track::after{
+  content:"";
+  display:block;
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:#fff;
+  transition:transform .15s;
+}
+.daily-auto[aria-checked=true] .daily-auto-track{background:var(--c-ok)}
+.daily-auto[aria-checked=true] .daily-auto-track::after{transform:translateX(10px)}
+@container (max-width:435px){
+  .god .daily-bar{gap:5px 8px}
+  .daily-choice{width:29px;height:22px}
+  .daily-choice .flag{width:18px;height:13px}
+  #dailyChoices:not(:empty)+.daily-auto{padding-left:8px}
 }
 @container (max-height:640px){
-  .god .daily-picks{padding-bottom:2px}
-  #dailyAutoBest{min-height:30px}
   .god .daily-traffic{min-height:122px}
   .god #dailyChart{flex-basis:44px}
 }
@@ -1719,7 +1795,7 @@ if (window.top === window.self && location.protocol === "file:") {
      ?scenario=disconnected or ?scenario=empty to the file URL. */
   const scenario = new URLSearchParams(location.search).get("scenario") || "connected";
   const demo = {
-    version: "0.1.23",
+    version: "0.1.24",
     resumeOnReopen: null,
     groups: ["Northstar", "Atlas", "Meridian", "Orbit", "Horizon", "Relay"],
     cities: [
@@ -2020,7 +2096,8 @@ if (window.top === window.self && location.protocol === "file:") {
     if (!button) return;
     const hint = !state.autoBestEnabled ? "Off" : !state.nextTest ? "Check every " + options.interval + " min while connected" :
       "Every " + options.interval + " min · Next " + new Date(state.nextTest).toTimeString().slice(0,5);
-    for (const toggle of [button,byId("dailyAutoBest")]) {
+    for (const toggle of [button, byId("dailyAutoBest")]) {
+      if (!toggle) continue;
       toggle.setAttribute("aria-checked", String(state.autoBestEnabled));
       toggle.title = hint + ". Switch only after two poor tests and a much better result. Speed tests use bandwidth.";
     }
@@ -2891,10 +2968,15 @@ if (window.top === window.self && location.protocol === "file:") {
     }
   }
 
-  function dailyFlag(server) {
-    if (!server || !options.showFlags) return "";
-    const cc = server.countryCode;
-    if (!cc || cc === "UN") return svgIcon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20",16);
+  function dailyIcon(server) {
+    if (!server) return "";
+    const cc = String(server.countryCode || "").trim().toUpperCase().slice(0, 2);
+    if (!cc || cc === "UN") {
+      return svgIcon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20", 15);
+    }
+    if (!options.showFlags) {
+      return '<span class="flag flag-code" aria-hidden="true">' + esc(cc) + '</span>';
+    }
     return flagHtml(cc);
   }
 
@@ -2903,16 +2985,32 @@ if (window.top === window.self && location.protocol === "file:") {
     if (performance.now() < holdRankingUntil) return scheduleServerListRefresh();
     const list = byId("dailyChoices");
     if (!list) return;
-    const choices = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
-      && (!state.hideNoTls || s.encrypted)).slice(0,3);
+    const eligible = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
+      && (!state.hideNoTls || s.encrypted));
+    const target = dailyServer();
+    let choices;
+    if (eligible.length) {
+      const pinned = (state.connected || state.connecting || state.cleanupPending) ? target : null;
+      choices = pinned && !eligible.some(s => s.indexId === pinned.indexId)
+        ? [pinned, ...eligible.slice(0, 2)]
+        : eligible.slice(0, 3);
+    } else {
+      const fallback = state.servers.filter(s => testable(s) && s.delayMs == null
+        && (!state.hideNoTls || s.encrypted));
+      choices = target
+        ? [target, ...fallback.filter(s => s.indexId !== target.indexId)].slice(0, 3)
+        : fallback.slice(0, 3);
+    }
     const html = choices.map(s => {
       const current = state.connected && state.activeIndexId === s.indexId;
-      const label = (current ? "Connected to " : state.connected ? "Switch to " : "Connect to ") + s.remarks + " · " + s.delayMs + " ms";
-      return '<button class="daily-choice" data-action="connect-picked" data-id="' + esc(s.indexId) + '" ' +
+      const selected = !state.connected && target?.indexId === s.indexId;
+      const metric = s.delayMs > 0 ? " · " + Math.round(s.delayMs) + " ms" : "";
+      const label = (current ? "Connected to " : state.connected ? "Switch to " : "Connect to ") + s.remarks + metric;
+      return '<button type="button" class="daily-choice' + (selected ? " is-target" : "") +
+        '" data-action="connect-picked" data-id="' + esc(s.indexId) + '" ' +
         'title="' + esc(label) + '" aria-label="' + esc(label) + '" aria-current="' + current + '"' +
         (current || state.connecting || state.cleanupPending ? " disabled" : "") + '>' +
-        dailyFlag(s) + '<span class="trunc">' + esc(s.remarks) + '</span><small class="num">' +
-        s.delayMs + ' ms</small></button>';
+        dailyIcon(s) + '</button>';
     }).join("");
     // Retain focus and avoid replacing buttons on every traffic tick.
     if (list.dataset.previous === html) return;
@@ -2960,7 +3058,6 @@ if (window.top === window.self && location.protocol === "file:") {
       const name = byId("activeName");
       name.textContent = s?.remarks || (state.servers.length ? "Choose a server or refresh" : "Add a connection");
       name.title = s?.remarks || "";
-      byId("dailyFlag").innerHTML = dailyFlag(s);
     }
   }
 
@@ -2974,7 +3071,12 @@ if (window.top === window.self && location.protocol === "file:") {
         '</button>' +
         '<div class="hero-meta">' +
           '<div class="status-line"><span class="status-icon" aria-hidden="true">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z",21) + '<svg class="status-mark" viewBox="0 0 24 24"><path id="statusMark"/></svg></span><span id="statusText" role="status">Disconnected</span></div>' +
-          '<div class="hero-sub"><span id="dailyFlag" class="daily-only"></span><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
+          '<div class="daily-bar daily-only">' +
+            '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
+            '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
+              '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
+          '</div>' +
+          '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
           '<div class="speed-pair num">' +
             '<span class="dl" id="downSpeed">↓ 0.0 MB/s</span>' +
             '<span class="ul" id="upSpeed">↑ 0.0 MB/s</span>' +
@@ -2993,11 +3095,6 @@ if (window.top === window.self && location.protocol === "file:") {
       '</div>' +
       '<div id="bannerHost" class="banner-host"></div>' +
       '<div id="toastHost" class="toast-host"></div>' +
-      '<section class="daily-picks" aria-label="Top connections">' +
-        '<div class="daily-picks-head"><b>Top connections</b>' +
-          '<button type="button" class="auto-best" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
-          'Auto-switch<span class="sw-track" aria-hidden="true"></span></button></div>' +
-        '<div id="dailyChoices"></div></section>' +
       dailyChartHtml() +
       '<div class="ranking-line"><span id="rankingAge"></span><button id="dailyRefresh" data-action="run-update">Refresh</button></div>' +
 
