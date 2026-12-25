@@ -1,0 +1,5 @@
+*.cmd text eol=crlf
+*.ico binary
+*.py text eol=lf
+*.yml text eol=lf
+.github/public-files text eol=lf

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<title>XVPN</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="stage">
+  <div id="client"><div id="app" class="app-window off"></div></div>
+  <dialog id="pasteDialog" aria-labelledby="pasteTitle">
+    <form method="dialog">
+      <div class="paste-heading"><h2 id="pasteTitle">Add connections</h2><button class="icon-btn" type="button" aria-label="Close dialog" data-action="cancel-paste">×</button></div>
+      <label for="pasteText">Paste subscription URLs or server links, one per line.</label>
+      <textarea id="pasteText" placeholder="https://…&#10;vless://…&#10;vmess://…" spellcheck="false" autocapitalize="off" autocomplete="off" autofocus></textarea>
+      <p class="settings-note" id="pasteNote">Subscription links are fetched immediately. Only add providers you trust.</p>
+      <p role="alert" id="pasteError"></p>
+      <div class="preference-actions"><button type="button" class="btn-sec" data-action="cancel-paste">Cancel</button><button type="submit" class="btn-primary">Add &amp; refresh</button></div>
+    </form>
+  </dialog>
+  <aside id="activity" class="num" aria-label="Network activity">
+    <div class="activity-title">
+      <strong>Activity</strong><span id="liveLabel"></span>
+      <button class="icon-btn" id="freeze"></button>
+      <button class="icon-btn" id="hideActivity" aria-label="Hide activity" title="Hide activity"></button>
+    </div>
+    <div class="rates">
+      <div><span class="dl">↓ VPN download</span><strong id="rateDown"></strong></div>
+      <div><span class="ul">↑ VPN upload</span><strong id="rateUp"></strong></div>
+    </div>
+    <svg id="spark" viewBox="0 0 250 84" preserveAspectRatio="none" aria-label="Download and upload rates over the last minute" role="img">
+      <defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
+        <stop stop-color="#34d399" stop-opacity=".32"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+      </linearGradient></defs>
+      <path d="M0 2H250M0 28H250M0 55H250M0 82H250" stroke="#283342" stroke-dasharray="3 4"/>
+      <path id="area" fill="url(#wash)"/>
+      <path id="lineDown" stroke="#34d399" fill="none" stroke-width="2" stroke-linejoin="round"/>
+      <path id="lineUp" stroke="#7db6ff" fill="none" stroke-width="1.8" stroke-linejoin="round"/>
+    </svg>
+    <div class="chart-axis"><span>60s ago</span><span id="chartEnd">Now</span></div>
+    <div class="transfer"><span id="totalRequests"></span><b id="historyLimit">Last 150 requests</b></div>
+    <div class="routes" role="group" aria-label="Filter by route">
+      <button data-route="0" class="route0"><b></b>VPN</button>
+      <button data-route="1" class="route1"><b></b>Bypass</button>
+      <button data-route="2" class="route2"><b></b>Blocked</button>
+    </div>
+    <div class="destination-head"><b>Destinations <span id="destCount"></span></b>
+      <select aria-label="Sort destinations by" id="destSort"><option value="count">Most hits</option><option value="last">Recent</option></select>
+    </div>
+    <div id="destinations" tabindex="0" aria-label="Grouped destinations"></div>
+    <div class="monitor-note" id="usageNote"></div>
+  </aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

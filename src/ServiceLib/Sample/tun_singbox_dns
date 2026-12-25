@@ -1,0 +1,24 @@
+{
+  "servers": [
+    {
+      "tag": "remote",
+      "type": "tcp",
+      "server": "1.1.1.1",
+      "detour": "proxy"
+    },
+    {
+      "tag": "local",
+      "type": "local"
+    }
+  ],
+  "rules": [
+    {
+      "rule_set": [
+        "geosite-google"
+      ],
+      "server": "remote"
+    }
+  ],
+  "final": "remote",
+  "strategy": "prefer_ipv4"
+}
