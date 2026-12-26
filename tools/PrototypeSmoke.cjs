@@ -46,7 +46,7 @@ async function verify(page) {
   assert(await page.locator("#app.god #dailyChart").isVisible());
   assert.equal(await page.locator("#dailyDown").getAttribute("d").then(d=>d.split("L").length), 61);
   assert(!await page.locator("#srvList").isVisible());
-  assert.equal(await page.textContent("[data-mode=god]"),"Auto");
+  assert.equal(await page.textContent("[data-mode=god]"),"Quick");
   assert.equal(await page.textContent("#tunSwitch b"),"Tunnel Entire System");
   assert.equal(await page.locator(".daily-picks").count(),0);
   assert.equal(await page.locator(".hero-meta #dailyChoices .daily-choice").count(),3);
@@ -55,8 +55,11 @@ async function verify(page) {
   const statusBox = await page.locator("#statusText").boundingBox();
   const choicesBox = await page.locator("#dailyChoices").boundingBox();
   const autoBox = await page.locator("#dailyAutoBest").boundingBox();
+  const reloadBox = await page.locator("#dailyReload").boundingBox();
   assert(choicesBox.y >= statusBox.y + statusBox.height - 2);
   assert(Math.abs((choicesBox.y + choicesBox.height / 2) - (autoBox.y + autoBox.height / 2)) < 8);
+  assert(reloadBox.x >= autoBox.x + autoBox.width - 2);
+  assert(Math.abs((autoBox.y + autoBox.height / 2) - (reloadBox.y + reloadBox.height / 2)) < 8);
   assert.equal(await page.getAttribute("#dailyAutoBest","aria-checked"),"true");
   await click("#dailyAutoBest");
   assert.equal(await page.getAttribute("#dailyAutoBest","aria-checked"),"false");
@@ -69,6 +72,9 @@ async function verify(page) {
   await page.clock.runFor(1200);
   assert.equal(await page.locator(".daily-choice[aria-current=true]").getAttribute("data-id"),targetId);
   assert.equal(await page.textContent("#dailyRefresh"),"Refresh");
+  const powerColor = () => page.locator("#powerBtn").evaluate(el => getComputedStyle(el).color);
+  const connectedPowerColor = await powerColor();
+  assert.equal(connectedPowerColor, "rgb(52, 211, 153)");
   const background = selector => page.locator(selector).evaluate(el => {
     for (const anim of el.getAnimations()) anim.finish();
     return getComputedStyle(el).backgroundColor;
@@ -87,6 +93,7 @@ async function verify(page) {
   await action("toggle-tun");
   await action("toggle-power");
   assert.equal(await page.textContent("#statusText"),"Disconnected");
+  assert.equal(await powerColor(), "rgb(125, 182, 255)");
   assert.equal(await page.textContent("#dailyRate0"),"0.0");
   await action("toggle-power");
   await page.clock.runFor(1500);
@@ -103,6 +110,12 @@ async function verify(page) {
   await click("#reopen");
   await page.clock.runFor(1500);
   assert.equal(await page.textContent("#statusText"),"Disconnected");
+  await click("#dailyReload");
+  assert(await page.locator("#dailyReload.is-busy").isVisible());
+  assert.equal(await page.textContent("#dailyRefresh"),"Cancel");
+  await click("#dailyReload");
+  assert.equal(await page.locator("#dailyReload.is-busy").count(),0);
+  assert.equal(await page.textContent("#dailyRefresh"),"Refresh");
   await page.reload();
   await page.clock.runFor(100);
   assert(await page.locator("#app.god #powerBtn").isVisible());

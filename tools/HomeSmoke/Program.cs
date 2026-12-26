@@ -300,7 +300,7 @@ internal static class Program
                 throw new TimeoutException(expression);
             }
             await Until("document.querySelector('#app.god #activeName')?.textContent === 'Local smoke' && document.querySelector('#dailyChart').clientHeight > 30 && !document.querySelector('#srvList').offsetWidth");
-            await Until("document.querySelector('[data-mode=god]')?.textContent === 'Auto' && document.querySelector('#tunSwitch b')?.textContent === 'Tunnel Entire System'");
+            await Until("document.querySelector('[data-mode=god]')?.textContent === 'Quick' && !!document.querySelector('#dailyReload') && document.querySelector('#tunSwitch b')?.textContent === 'Tunnel Entire System'");
             await Until("document.querySelector('#tunSwitch').offsetWidth > 0 && document.querySelector('#proxySwitch').offsetWidth > 0 && !document.querySelector('#activity').offsetWidth");
             await browser.ExecuteScriptAsync("document.querySelector('[data-mode=simple]').click()");
             await Until("document.querySelector('.active-srv .srv-name')?.textContent === 'Local smoke'");

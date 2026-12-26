@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>XVPN 0.1.24 · Interactive prototype</title>
+<title>XVPN 0.1.25 · Interactive prototype</title>
 <!--
   Offline XVPN design based on Windows v0.1.4. Before a new revision, run tools/New-PrototypeVersion.ps1 -Version <next>.
   Search for EDIT HOME, EDIT SETTINGS, renderServerRowHtml or renderLogFeedHtml.
@@ -119,8 +119,13 @@ svg{display:block;flex:none}
   transition:transform .12s,box-shadow .2s,border-color .2s;
 }
 .app-window.off .power-btn{
-  background:var(--c-sec);
-  box-shadow:none;
+  color:var(--c-info);
+  background:linear-gradient(155deg,color-mix(in srgb,var(--c-info) 24%,var(--c-card)),color-mix(in srgb,var(--c-info) 9%,var(--c-card)));
+  border-color:color-mix(in srgb,var(--c-info) 68%,var(--c-bd));
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--c-info) 12%,transparent);
+}
+.app-window.off .power-btn:hover{
+  box-shadow:0 0 0 6px color-mix(in srgb,var(--c-info) 18%,transparent);
 }
 .app-window.connecting .power-btn{
   animation:powerPulse 1.4s ease-in-out infinite;
@@ -1473,7 +1478,19 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .god .banner-host,.god .toast-host{order:-3}
 .god .hero{order:-2;flex:1 0 auto;min-height:165px;justify-content:center;align-items:center;gap:clamp(22px,5cqw,42px);padding:24px 18px;border:0;background:radial-gradient(ellipse at 40% 50%,color-mix(in srgb,var(--state-accent) 9%,transparent),transparent 66%)}
 .god .power-btn{width:clamp(100px,16cqw,134px);height:auto;aspect-ratio:1;border:2px solid currentColor;box-shadow:0 0 0 7px color-mix(in srgb,currentColor 8%,transparent),0 0 0 15px color-mix(in srgb,currentColor 4%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;cursor:pointer}
-.god.off .power-btn{color:var(--c-ok);background:#15302d}
+.god.off .hero{
+  background:radial-gradient(ellipse at 40% 50%,color-mix(in srgb,var(--c-info) 10%,transparent),transparent 66%);
+}
+.god.off .power-btn{
+  color:var(--c-info);
+  background:linear-gradient(155deg,rgba(96,165,250,.22),rgba(37,99,235,.09));
+  border-color:currentColor;
+  box-shadow:0 0 0 7px color-mix(in srgb,currentColor 11%,transparent),0 0 0 15px color-mix(in srgb,currentColor 5%,transparent);
+}
+.god.off .power-btn:hover{
+  background:linear-gradient(155deg,rgba(96,165,250,.30),rgba(37,99,235,.14));
+  box-shadow:0 0 0 8px color-mix(in srgb,currentColor 16%,transparent),0 0 0 17px color-mix(in srgb,currentColor 7%,transparent);
+}
 .god .power-btn svg{width:35%;height:auto}
 .god .power-btn .daily-only{font-size:clamp(12px,1.15rem,15px);font-weight:600}
 .god .hero-meta{flex:0 1 auto;min-width:0;max-width:440px}
@@ -1548,7 +1565,8 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
   .god .daily-traffic,.god .pad-block:has(.switch-row),.god .ranking-line{width:92%}
 }
 @container (max-width:435px){
-  .god .hero{padding:18px 12px;gap:19px}
+  .god .hero{padding:16px 10px;gap:13px}
+  .god .power-btn{width:84px;gap:4px}
   .god .hero .status-line{font-size:clamp(16px,5cqw,20px)}
   .god .view-bar{justify-content:center;gap:4px}
   .god .view-modes{flex:1 0 100%;order:1}
@@ -1605,8 +1623,9 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .daily-choice.is-target{
   opacity:1;
   color:var(--c-fg);
-  background:rgba(52,211,153,.12);
-  border-color:rgba(52,211,153,.48);
+  background:rgba(96,165,250,.15);
+  border-color:rgba(125,182,255,.58);
+  box-shadow:0 0 0 2px rgba(96,165,250,.15);
 }
 .daily-choice[aria-current=true]{
   opacity:1;
@@ -1655,11 +1674,39 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 }
 .daily-auto[aria-checked=true] .daily-auto-track{background:var(--c-ok)}
 .daily-auto[aria-checked=true] .daily-auto-track::after{transform:translateX(10px)}
+.daily-reload{
+  display:inline-grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  color:var(--c-dim);
+  border:1px solid transparent;
+  transition:color .14s,background-color .14s,border-color .14s;
+}
+.daily-reload:hover{
+  color:var(--c-info);
+  background:rgba(96,165,250,.14);
+  border-color:rgba(125,182,255,.36);
+}
+.daily-reload.is-busy{
+  color:var(--c-info);
+  background:rgba(96,165,250,.12);
+}
+.daily-reload.is-busy svg{
+  animation:spin .95s linear infinite;
+}
 @container (max-width:435px){
-  .god .daily-bar{gap:5px 8px}
-  .daily-choice{width:29px;height:22px}
-  .daily-choice .flag{width:18px;height:13px}
-  #dailyChoices:not(:empty)+.daily-auto{padding-left:8px}
+  .god .daily-bar{gap:4px 5px}
+  #dailyChoices{gap:4px}
+  .daily-choice{width:26px;height:21px}
+  .daily-choice .flag{width:17px;height:12px}
+  #dailyChoices:not(:empty)+.daily-auto{padding-left:6px}
+  .daily-auto{gap:5px;padding:2px;font-size:11.5px}
+  .daily-auto-track{width:22px;height:13px}
+  .daily-auto-track::after{width:9px;height:9px}
+  .daily-auto[aria-checked=true] .daily-auto-track::after{transform:translateX(9px)}
+  .daily-reload{width:22px;height:22px}
 }
 @container (max-height:640px){
   .god .daily-traffic{min-height:122px}
@@ -1795,7 +1842,7 @@ if (window.top === window.self && location.protocol === "file:") {
      ?scenario=disconnected or ?scenario=empty to the file URL. */
   const scenario = new URLSearchParams(location.search).get("scenario") || "connected";
   const demo = {
-    version: "0.1.24",
+    version: "0.1.25",
     resumeOnReopen: null,
     groups: ["Northstar", "Atlas", "Meridian", "Orbit", "Horizon", "Relay"],
     cities: [
@@ -2985,8 +3032,12 @@ if (window.top === window.self && location.protocol === "file:") {
     if (performance.now() < holdRankingUntil) return scheduleServerListRefresh();
     const list = byId("dailyChoices");
     if (!list) return;
-    const eligible = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
-      && (!state.hideNoTls || s.encrypted));
+    const allowed = s => (!options.maxDelay || s.delayMs <= options.maxDelay) && (!state.hideNoTls || s.encrypted);
+    const fresh = workingResults().filter(allowed);
+    const previous = fresh.length >= 3 ? [] : state.servers
+      .filter(s => testable(s) && !hasCurrentResult(s) && s.delayMs > 0 && effectiveScore(s) > 0 && allowed(s))
+      .sort(rankByScore);
+    const eligible = fresh.concat(previous);
     const target = dailyServer();
     let choices;
     if (eligible.length) {
@@ -3050,6 +3101,14 @@ if (window.top === window.self && location.protocol === "file:") {
     refresh.dataset.action = state.jobActive ? "cancel-job" : "run-update";
     refresh.textContent = state.jobActive ? "Cancel" : "Refresh";
     refresh.title = state.jobActive ? "Cancel current test" : "Refresh subscriptions and retest servers";
+    const reload = byId("dailyReload");
+    if (reload) {
+      reload.dataset.action = state.jobActive ? "cancel-job" : "run-update";
+      reload.classList.toggle("is-busy", !!state.jobActive);
+      const reloadTitle = state.jobActive ? "Cancel current test" : "Force refresh servers";
+      reload.title = reloadTitle;
+      reload.setAttribute("aria-label", reloadTitle);
+    }
     const badge = byId("dailyDelay");
     badge.textContent = s?.delayMs > 0 ? s.delayMs + " ms" : "";
     byId("dailyAction").textContent = state.cleanupPending ? "Retry" : state.connecting ? "Cancel" : state.connected ? "Disconnect" :
@@ -3075,6 +3134,8 @@ if (window.top === window.self && location.protocol === "file:") {
             '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
             '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
               '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
+            '<button type="button" class="daily-reload" id="dailyReload" data-action="run-update" aria-label="Force refresh servers" title="Force refresh servers">' +
+              svgIcon("M20 11a8 8 0 1 0-2 6M20 5v6h-6", 14) + '</button>' +
           '</div>' +
           '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
           '<div class="speed-pair num">' +
@@ -3090,7 +3151,7 @@ if (window.top === window.self && location.protocol === "file:") {
 
       '<div class="view-bar">' +
         '<span class="daily-only daily-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",20) + 'XVPN</span>' +
-        '<div class="view-modes" role="group" aria-label="Interface mode"><button data-mode="god" data-action="mode">Auto</button><button data-mode="simple" data-action="mode">Simple</button><button data-mode="advanced" data-action="mode">Advanced</button></div>' +
+        '<div class="view-modes" role="group" aria-label="Interface mode"><button data-mode="god" data-action="mode">Quick</button><button data-mode="simple" data-action="mode">Simple</button><button data-mode="advanced" data-action="mode">Advanced</button></div>' +
         '<button class="panel-toggle" data-action="panel" id="panelToggle" aria-controls="activity">Activity' + svgIcon("M3 4h18v16H3z M14 4v16",17) + '</button>' +
       '</div>' +
       '<div id="bannerHost" class="banner-host"></div>' +
@@ -3288,7 +3349,7 @@ if (window.top === window.self && location.protocol === "file:") {
           toggleField("reduceMotion","Reduce motion",options.reduceMotion) +
           '<button class="restore-size" data-action="reset-window">' + svgIcon("M3 5h18v14H3z M15 5v14",16) + 'Restore default layout · 908 × 760</button>') +
           settingCard("Server list",
-          toggleField("simple","Simple server list",simple,"Choose Simple or Advanced for this session. XVPN starts in Auto.") +
+          toggleField("simple","Simple server list",simple,"Choose Simple or Advanced for this session. XVPN starts in Quick.") +
           toggleField("showFlags","Country flags",options.showFlags) +
           toggleField("showSpeeds","Speed column",options.showSpeeds) +
           toggleField("favoritesFirst","Favorites first",options.favoritesFirst,"Prioritize starred servers within test results.")) +
@@ -3318,7 +3379,7 @@ if (window.top === window.self && location.protocol === "file:") {
           '<button class="btn-sec" type="submit">Add</button></form><div id="overridesList"></div>');
       case "testing":
         return settingCard("Automatic testing",
-          toggleField("refreshStale","Refresh saved rankings",options.refreshStale,"In Auto, refresh once while connected if results are at least 24 hours old or undated. Uses bandwidth and keeps your current connection.") +
+          toggleField("refreshStale","Refresh saved rankings",options.refreshStale,"In Quick, refresh once while connected if results are at least 24 hours old or undated. Uses bandwidth and keeps your current connection.") +
           toggleField("autoBest","Auto-switch",state.autoBestEnabled,"Check while connected. If two checks at least 30 seconds apart fail or take 350 ms or more, switch only to a higher-scoring server at 200 ms or less.") +
           selectField("interval","Check connection every",choices.interval.map(v => v + " min")) +
           selectField("minGain","Minimum gain",["20 points","30 points","40 points","50 points"],"Minimum improvement in server score.") +

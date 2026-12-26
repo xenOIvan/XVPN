@@ -106,8 +106,13 @@ svg{display:block;flex:none}
   transition:transform .12s,box-shadow .2s,border-color .2s;
 }
 .app-window.off .power-btn{
-  background:var(--c-sec);
-  box-shadow:none;
+  color:var(--c-info);
+  background:linear-gradient(155deg,color-mix(in srgb,var(--c-info) 24%,var(--c-card)),color-mix(in srgb,var(--c-info) 9%,var(--c-card)));
+  border-color:color-mix(in srgb,var(--c-info) 68%,var(--c-bd));
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--c-info) 12%,transparent);
+}
+.app-window.off .power-btn:hover{
+  box-shadow:0 0 0 6px color-mix(in srgb,var(--c-info) 18%,transparent);
 }
 .app-window.connecting .power-btn{
   animation:powerPulse 1.4s ease-in-out infinite;
@@ -1424,7 +1429,19 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .god .banner-host,.god .toast-host{order:-3}
 .god .hero{order:-2;flex:1 0 auto;min-height:165px;justify-content:center;align-items:center;gap:clamp(22px,5cqw,42px);padding:24px 18px;border:0;background:radial-gradient(ellipse at 40% 50%,color-mix(in srgb,var(--state-accent) 9%,transparent),transparent 66%)}
 .god .power-btn{width:clamp(100px,16cqw,134px);height:auto;aspect-ratio:1;border:2px solid currentColor;box-shadow:0 0 0 7px color-mix(in srgb,currentColor 8%,transparent),0 0 0 15px color-mix(in srgb,currentColor 4%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;cursor:pointer}
-.god.off .power-btn{color:var(--c-ok);background:#15302d}
+.god.off .hero{
+  background:radial-gradient(ellipse at 40% 50%,color-mix(in srgb,var(--c-info) 10%,transparent),transparent 66%);
+}
+.god.off .power-btn{
+  color:var(--c-info);
+  background:linear-gradient(155deg,rgba(96,165,250,.22),rgba(37,99,235,.09));
+  border-color:currentColor;
+  box-shadow:0 0 0 7px color-mix(in srgb,currentColor 11%,transparent),0 0 0 15px color-mix(in srgb,currentColor 5%,transparent);
+}
+.god.off .power-btn:hover{
+  background:linear-gradient(155deg,rgba(96,165,250,.30),rgba(37,99,235,.14));
+  box-shadow:0 0 0 8px color-mix(in srgb,currentColor 16%,transparent),0 0 0 17px color-mix(in srgb,currentColor 7%,transparent);
+}
 .god .power-btn svg{width:35%;height:auto}
 .god .power-btn .daily-only{font-size:clamp(12px,1.15rem,15px);font-weight:600}
 .god .hero-meta{flex:0 1 auto;min-width:0;max-width:440px}
@@ -1499,7 +1516,8 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
   .god .daily-traffic,.god .pad-block:has(.switch-row),.god .ranking-line{width:92%}
 }
 @container (max-width:435px){
-  .god .hero{padding:18px 12px;gap:19px}
+  .god .hero{padding:16px 10px;gap:13px}
+  .god .power-btn{width:84px;gap:4px}
   .god .hero .status-line{font-size:clamp(16px,5cqw,20px)}
   .god .view-bar{justify-content:center;gap:4px}
   .god .view-modes{flex:1 0 100%;order:1}
@@ -1556,8 +1574,9 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .daily-choice.is-target{
   opacity:1;
   color:var(--c-fg);
-  background:rgba(52,211,153,.12);
-  border-color:rgba(52,211,153,.48);
+  background:rgba(96,165,250,.15);
+  border-color:rgba(125,182,255,.58);
+  box-shadow:0 0 0 2px rgba(96,165,250,.15);
 }
 .daily-choice[aria-current=true]{
   opacity:1;
@@ -1606,11 +1625,39 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 }
 .daily-auto[aria-checked=true] .daily-auto-track{background:var(--c-ok)}
 .daily-auto[aria-checked=true] .daily-auto-track::after{transform:translateX(10px)}
+.daily-reload{
+  display:inline-grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  color:var(--c-dim);
+  border:1px solid transparent;
+  transition:color .14s,background-color .14s,border-color .14s;
+}
+.daily-reload:hover{
+  color:var(--c-info);
+  background:rgba(96,165,250,.14);
+  border-color:rgba(125,182,255,.36);
+}
+.daily-reload.is-busy{
+  color:var(--c-info);
+  background:rgba(96,165,250,.12);
+}
+.daily-reload.is-busy svg{
+  animation:spin .95s linear infinite;
+}
 @container (max-width:435px){
-  .god .daily-bar{gap:5px 8px}
-  .daily-choice{width:29px;height:22px}
-  .daily-choice .flag{width:18px;height:13px}
-  #dailyChoices:not(:empty)+.daily-auto{padding-left:8px}
+  .god .daily-bar{gap:4px 5px}
+  #dailyChoices{gap:4px}
+  .daily-choice{width:26px;height:21px}
+  .daily-choice .flag{width:17px;height:12px}
+  #dailyChoices:not(:empty)+.daily-auto{padding-left:6px}
+  .daily-auto{gap:5px;padding:2px;font-size:11.5px}
+  .daily-auto-track{width:22px;height:13px}
+  .daily-auto-track::after{width:9px;height:9px}
+  .daily-auto[aria-checked=true] .daily-auto-track::after{transform:translateX(9px)}
+  .daily-reload{width:22px;height:22px}
 }
 @container (max-height:640px){
   .god .daily-traffic{min-height:122px}

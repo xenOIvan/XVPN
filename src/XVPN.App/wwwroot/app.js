@@ -868,8 +868,12 @@
     if (performance.now() < holdRankingUntil) return scheduleServerListRefresh();
     const list = byId("dailyChoices");
     if (!list) return;
-    const eligible = workingResults().filter(s => (!options.maxDelay || s.delayMs <= options.maxDelay)
-      && (!state.hideNoTls || s.encrypted));
+    const allowed = s => (!options.maxDelay || s.delayMs <= options.maxDelay) && (!state.hideNoTls || s.encrypted);
+    const fresh = workingResults().filter(allowed);
+    const previous = fresh.length >= 3 ? [] : state.servers
+      .filter(s => testable(s) && !hasCurrentResult(s) && s.delayMs > 0 && effectiveScore(s) > 0 && allowed(s))
+      .sort(rankByScore);
+    const eligible = fresh.concat(previous);
     const target = dailyServer();
     let choices;
     if (eligible.length) {
@@ -933,6 +937,14 @@
     refresh.dataset.action = state.jobActive ? "cancel-job" : "run-update";
     refresh.textContent = state.jobActive ? "Cancel" : "Refresh";
     refresh.title = state.jobActive ? "Cancel current test" : "Refresh subscriptions and retest servers";
+    const reload = byId("dailyReload");
+    if (reload) {
+      reload.dataset.action = state.jobActive ? "cancel-job" : "run-update";
+      reload.classList.toggle("is-busy", !!state.jobActive);
+      const reloadTitle = state.jobActive ? "Cancel current test" : "Force refresh servers";
+      reload.title = reloadTitle;
+      reload.setAttribute("aria-label", reloadTitle);
+    }
     const badge = byId("dailyDelay");
     badge.textContent = s?.delayMs > 0 ? s.delayMs + " ms" : "";
     byId("dailyAction").textContent = state.cleanupPending ? "Retry" : state.connecting ? "Cancel" : state.connected ? "Disconnect" :
@@ -958,6 +970,8 @@
             '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
             '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
               '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
+            '<button type="button" class="daily-reload" id="dailyReload" data-action="run-update" aria-label="Force refresh servers" title="Force refresh servers">' +
+              svgIcon("M20 11a8 8 0 1 0-2 6M20 5v6h-6", 14) + '</button>' +
           '</div>' +
           '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
           '<div class="speed-pair num">' +
@@ -973,7 +987,7 @@
 
       '<div class="view-bar">' +
         '<span class="daily-only daily-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",20) + 'XVPN</span>' +
-        '<div class="view-modes" role="group" aria-label="Interface mode"><button data-mode="god" data-action="mode">Auto</button><button data-mode="simple" data-action="mode">Simple</button><button data-mode="advanced" data-action="mode">Advanced</button></div>' +
+        '<div class="view-modes" role="group" aria-label="Interface mode"><button data-mode="god" data-action="mode">Quick</button><button data-mode="simple" data-action="mode">Simple</button><button data-mode="advanced" data-action="mode">Advanced</button></div>' +
         '<button class="panel-toggle" data-action="panel" id="panelToggle" aria-controls="activity">Activity' + svgIcon("M3 4h18v16H3z M14 4v16",17) + '</button>' +
       '</div>' +
       '<div id="bannerHost" class="banner-host"></div>' +
@@ -1089,7 +1103,7 @@
           toggleField("reduceMotion","Reduce motion",options.reduceMotion) +
           '<button class="restore-size" data-action="reset-window">' + svgIcon("M3 5h18v14H3z M15 5v14",16) + 'Restore default layout · 908 × 760</button>') +
           settingCard("Server list",
-          toggleField("simple","Simple server list",simple,"Choose Simple or Advanced for this session. XVPN starts in Auto.") +
+          toggleField("simple","Simple server list",simple,"Choose Simple or Advanced for this session. XVPN starts in Quick.") +
           toggleField("showFlags","Country flags",options.showFlags) +
           toggleField("showSpeeds","Speed column",options.showSpeeds) +
           toggleField("favoritesFirst","Favorites first",options.favoritesFirst,"Prioritize starred servers within test results.")) +
@@ -1119,7 +1133,7 @@
           '<button class="btn-sec" type="submit">Add</button></form><div id="overridesList"></div>');
       case "testing":
         return settingCard("Automatic testing",
-          toggleField("refreshStale","Refresh saved rankings",options.refreshStale,"In Auto, refresh once while connected if results are at least 24 hours old or undated. Uses bandwidth and keeps your current connection.") +
+          toggleField("refreshStale","Refresh saved rankings",options.refreshStale,"In Quick, refresh once while connected if results are at least 24 hours old or undated. Uses bandwidth and keeps your current connection.") +
           toggleField("autoBest","Auto-switch",state.autoBestEnabled,"Check while connected. If two checks at least 30 seconds apart fail or take 350 ms or more, switch only to a higher-scoring server at 200 ms or less.") +
           selectField("interval","Check connection every",choices.interval.map(v => v + " min")) +
           selectField("minGain","Minimum gain",["20 points","30 points","40 points","50 points"],"Minimum improvement in server score.") +
