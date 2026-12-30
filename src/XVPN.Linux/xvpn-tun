@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -IS
+"""Root-owned Polkit helper. Accept no configuration, paths, or commands from the client."""
+import array
+import fcntl
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+
+NAME = "xvpn0"
+TABLE = "20265"
+IP = "/usr/sbin/ip"
+RESOLVE = "/usr/bin/resolvectl"
+ENV = {"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"}
+
+
+def run(*args, check=True):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=ENV, cwd="/", timeout=5,
+                          text=True, check=check)
+
+
+def ip(family, *args, check=True):
+    return run(IP, family, *args, check=check)
+
+
+def route(family, rules):
+    # The local table retains loopback. Device-bound Xray sockets skip routes on xvpn0.
+    policy = ip(family, "rule", "show", check=False)
+    if policy.returncode:
+        # Older kernels without CONFIG_IPV6_MULTIPLE_TABLES have one IPv6 table.
+        if family != "-6" or "Address family not supported" not in policy.stderr:
+            raise RuntimeError("Policy routing unavailable")
+        for prefix in ("::/1", "8000::/1"):
+            ip(family, "route", "add", prefix, "dev", NAME, "metric", "1")
+        return
+    if any(line.startswith("1:") or ("lookup " + TABLE) in line
+           for line in policy.stdout.splitlines()):
+        raise RuntimeError("Routing policy already in use")
+    table = ip(family, "route", "show", "table", TABLE, check=False)
+    if table.stdout.strip() or (table.returncode and "FIB table does not exist" not in table.stderr):
+        raise RuntimeError("Routing table busy")
+    ip(family, "route", "add", "default", "dev", NAME, "table", TABLE)
+    ip(family, "rule", "add", "pref", "1", "lookup", TABLE)
+    rules.append(family)
+
+
+def serve(channel):
+    # Exclusive, nonpersistent TUN. The final descriptor close removes the link,
+    # its addresses, its routes and any per-link resolver settings.
+    # The user may have cancelled the connection while Polkit was prompting.
+    try:
+        channel.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        return
+    except BlockingIOError:
+        pass
+    rules = []
+    fd = os.open("/dev/net/tun", os.O_RDWR | os.O_CLOEXEC)
+    try:
+        fcntl.ioctl(fd, 0x400454ca, struct.pack("16sH22x", NAME.encode(), 0x1001 | 0x8000))
+        run(IP, "link", "set", NAME, "mtu", "1500", "up")
+        ip("-4", "addr", "add", "198.18.0.1/30", "dev", NAME)
+        ipv6 = Path("/proc/sys/net/ipv6/conf/all/disable_ipv6")
+        use_ipv6 = ipv6.exists() and ipv6.read_text().strip() != "1"
+        if use_ipv6:
+            ip("-6", "addr", "add", "fdfe:dcba:9876::1/126", "dev", NAME, "nodad")
+            route("-6", rules)
+        route("-4", rules)
+        if Path("/run/systemd/resolve/io.systemd.Resolve").exists():
+            run(RESOLVE, "dns", NAME, "198.18.0.2")
+            run(RESOLVE, "domain", NAME, "~.")
+            run(RESOLVE, "default-route", NAME, "yes")
+        for family, target in [("-4", "192.0.2.1"), ("-6", "2001:db8::1")]:
+            if family == "-4" or use_ipv6:
+                if "dev " + NAME not in ip(family, "route", "get", target).stdout:
+                    raise RuntimeError("Tunnel route unavailable")
+        channel.sendmsg([b"T"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [fd]))])
+        os.close(fd)
+        fd = -1
+        # No command protocol. The peer stays open across exec until Xray exits.
+        channel.recv(1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        for family in reversed(rules):
+            ip(family, "rule", "del", "pref", "1", "lookup", TABLE, check=False)
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0 or len(sys.argv) != 1:
+        sys.exit(1)
+    with socket.socket(fileno=0) as channel:
+        if channel.family != socket.AF_UNIX or channel.type != socket.SOCK_STREAM:
+            sys.exit(1)
+        try:
+            serve(channel)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            sys.exit(1)

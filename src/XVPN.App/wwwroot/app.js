@@ -574,7 +574,7 @@
         '<button type="button" class="banner-btn" data-action="take-over-legacy">Retry connection</button>' +
       '</div>';
     }
-    if ((state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
+    if (!linux && (state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
       html += '<div class="banner info" role="alert">' +
         '<span class="grow trunc">Admin required for TUN</span>' +
         '<button type="button" class="banner-btn" data-action="restart-as-admin">Restart as Admin</button>' +
@@ -1000,11 +1000,10 @@
 
       '<div class="pad-block">' +
         '<div class="switch-row">' +
-          (linux ? '<div class="sw"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></div>' :
           '<button type="button" class="sw" id="tunSwitch" aria-pressed="false" data-action="toggle-tun">' +
             '<span class="sw-text"><b>Tunnel Entire System</b><small class="mono">xray_tun</small></span><span class="sw-track"></span>' +
-          '</button>') +
-          (!systemProxy ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>App proxy</b><small>Setup instructions</small></span></button>' :
+          '</button>' +
+          (!systemProxy ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></button>' :
           '<button type="button" class="sw" id="proxySwitch" aria-pressed="false" data-action="toggle-proxy">' +
             '<span class="sw-text"><b>System Proxy</b><small class="mono" id="proxyPortLabel">:' + esc(state.localPort) + '</small></span><span class="sw-track"></span>' +
           '</button>') +
@@ -1118,8 +1117,12 @@
           selectField("activityLimit","History limit",null,"Recent entries per log type."));
       case "network":
         return settingCard("Traffic capture",
-          (linux ? '<p class="settings-note">Use SOCKS5 at 127.0.0.1 with the port below. Only configured apps use the proxy.</p>' :
-          toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,"Route device traffic through the virtual adapter.")) +
+          toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,linux ?
+            "Route system traffic through XVPN. Authorize the network helper when connecting." :
+            "Route device traffic through the virtual adapter.") +
+          (linux ? '<p class="settings-note">One-time setup from your extracted XVPN folder</p>' +
+            '<code class="selectable tun-install">sudo install -D -o root -g root -m 0755 xvpn-tun /usr/local/libexec/xvpn-tun</code>' +
+            '<p class="settings-note">With the tunnel off, configure apps to use SOCKS5 at 127.0.0.1 on the port below.</p>' : "") +
           (systemProxy ? toggleField("sysProxyEnabled","System Proxy",state.sysProxyEnabled,
             linux ? "For apps using GNOME proxy settings." : "For apps using Windows proxy settings.") : "") +
           '<label class="preference">' + settingLabel("Local proxy port","127.0.0.1 · 1 to " + maxLocalPort) +
@@ -1265,7 +1268,7 @@
     } else if (key === "hideNoTls") {
       return post({cmd:"setHideNoTls",hide:value});
     } else if (key === "tunEnabled" || key === "sysProxyEnabled") {
-      if (key==="tunEnabled" && value && !state.isAdmin) {
+      if (!linux && key==="tunEnabled" && value && !state.isAdmin) {
         input.checked = false;
         return showToast("Use Restart as Admin below before enabling TUN.", "warn");
       }
@@ -1580,8 +1583,8 @@
     }
     if (clock) {
       clock.textContent = state.cleanupPending ? "Press power to retry disconnect" : state.connecting
-        ? (linux ? "Starting proxy…" : "Establishing tunnel…")
-        : (state.connected ? fmtTime(state.sessionSeconds) : linux ? "Proxy stopped" : "Tunnel stopped");
+        ? (linux && !state.tunEnabled ? "Starting proxy…" : "Establishing tunnel…")
+        : (state.connected ? fmtTime(state.sessionSeconds) : linux && !state.tunEnabled ? "Proxy stopped" : "Tunnel stopped");
     }
     if (heroPort) {
       heroPort.textContent = "· Port " + state.localPort;
@@ -1622,12 +1625,17 @@
     const endpoint = byId("linuxEndpoint");
     if (endpoint) endpoint.textContent = "127.0.0.1:" + state.localPort;
     const tun = document.getElementById("tunSwitch");
-    if (tun) tun.setAttribute("aria-pressed", state.tunEnabled ? "true" : "false");
+    if (tun) {
+      tun.setAttribute("aria-pressed", state.tunEnabled ? "true" : "false");
+      if (linux) tun.disabled = state.connecting;
+    }
     const proxy = document.getElementById("proxySwitch");
     if (proxy) proxy.setAttribute("aria-pressed", state.sysProxyEnabled ? "true" : "false");
     const portLbl = document.getElementById("proxyPortLabel");
     if (portLbl) portLbl.textContent = (godMode ? (state.sysProxyEnabled ? "On · " : "Off · ") : ":") + state.localPort;
-    if (tun) tun.querySelector("small").textContent = godMode ? (state.tunEnabled ? "On" : "Off") : "xray_tun";
+    if (tun) tun.querySelector("small").textContent = linux ?
+      (!state.tunEnabled ? "Off" : state.connecting ? "Starting…" : state.connected ? "On · xvpn0" : "On next connect") :
+      godMode ? (state.tunEnabled ? "On" : "Off") : "xray_tun";
   }
 
   function updateJobSection() {
@@ -2159,7 +2167,7 @@
           updateBanners();
           break;
         case "toggle-tun":
-          if (!state.isAdmin && !state.tunEnabled) {
+          if (!linux && !state.isAdmin && !state.tunEnabled) {
             state.needsAdminPrompt = true;
             updateBanners();
             return;

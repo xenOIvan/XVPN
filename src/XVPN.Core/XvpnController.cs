@@ -54,9 +54,10 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
 
     public async Task<XvpnCoreStartResult> StartAndVerifyCoreAsync(Config config, int localPort, CancellationToken ct)
     {
-        if (config.TunModeItem?.EnableTun == true && OperatingSystem.IsLinux())
-            return new(false, "", "System tunneling is unavailable on Linux. Turn it off to use the local proxy.");
-        if (config.TunModeItem?.EnableTun == true && !XvpnController.IsRunningAsAdmin())
+        var linuxTun = OperatingSystem.IsLinux() && config.TunModeItem?.EnableTun == true;
+        if (linuxTun && LinuxTunSetup.Error() is { } error)
+            return new(false, "", error);
+        if (!linuxTun && config.TunModeItem?.EnableTun == true && !XvpnController.IsRunningAsAdmin())
             return new(false, "", "TUN requires administrator rights. Restart as Admin or switch TUN off.");
         var node = await AppManager.Instance.GetProfileItem(config.IndexId).ConfigureAwait(false);
         if (node == null)
@@ -66,6 +67,11 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
 
         ct.ThrowIfCancellationRequested();
 
+        if (linuxTun)
+        {
+            config = JsonUtils.DeepCopy(config) ?? throw new InvalidOperationException("Failed to prepare the TUN profile.");
+            config.TunModeItem.EnableLegacyProtect = false;
+        }
         var buildAll = await CoreConfigContextBuilder.BuildAll(config, node).ConfigureAwait(false);
         if (!buildAll.Success)
         {
@@ -78,6 +84,9 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
             || buildAll.PreSocksResult?.Context.RunCoreType is { } preCore && preCore != ECoreType.Xray)
             return new(false, "", "This profile requires a different core. Choose an Xray profile.");
 
+        if (linuxTun && (!buildAll.MainResult.Context.IsTunEnabled || buildAll.PreSocksResult != null))
+            return new(false, "", "TUN requires a single Xray core. Choose another server profile.");
+
         var loadResult = await CoreManager.Instance
             .LoadCoreWithResultAsync(buildAll.MainResult.Context, buildAll.PreSocksResult?.Context)
             .ConfigureAwait(false);
@@ -86,14 +95,16 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
             return new XvpnCoreStartResult(
                 false,
                 node.Remarks ?? string.Empty,
+                linuxTun ? "TUN startup failed. Check the Polkit prompt, TUN helper and Xray log." :
                 string.IsNullOrWhiteSpace(loadResult.Msg) ? "Failed to start Xray core." : loadResult.Msg);
         }
 
         var listenerReady = false;
-        var readyDeadline = DateTimeOffset.UtcNow.AddMilliseconds(3000);
+        var readyDeadline = DateTimeOffset.UtcNow.AddSeconds(linuxTun ? 95 : 3);
         while (DateTimeOffset.UtcNow < readyDeadline && CoreManager.Instance.IsSessionHealthy && !ct.IsCancellationRequested)
         {
-            if (await XvpnController.VerifyOwnedProxyEndpointAsync(localPort, ct).ConfigureAwait(false))
+            if ((!linuxTun || LinuxTunSetup.IsAttached(CoreManager.Instance.MainProcessId))
+                && await XvpnController.VerifyOwnedProxyEndpointAsync(localPort, ct).ConfigureAwait(false))
             {
                 listenerReady = true;
                 break;
@@ -107,6 +118,7 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
             return new XvpnCoreStartResult(
                 false,
                 node.Remarks ?? string.Empty,
+                linuxTun ? "TUN failed. Check the Polkit prompt, TUN helper and Xray log." :
                 OperatingSystem.IsLinux()
                     ? $"Could not verify Xray on 127.0.0.1:{localPort}. Check the log and access to /proc."
                     : $"Xray failed to listen on 127.0.0.1:{localPort}.");

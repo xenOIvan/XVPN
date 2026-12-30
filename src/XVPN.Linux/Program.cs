@@ -80,7 +80,6 @@ internal sealed class Program(string directory)
         {
             await controller.InitializeAsync(false, directory);
             var first = await controller.GetSnapshotAsync();
-            if (first.TunEnabled) await controller.SetTunModeAsync(false);
             if (!GnomeProxyDriver.IsSupported && first.SysProxyEnabled) await controller.SetSysProxyAsync(false);
             controller.SnapshotChanged += snapshot => Send(new { type = "snapshot", data = snapshot });
             controller.SpeedTick += (dlMBps, ulMBps, sessionSeconds) => Send(new
@@ -168,6 +167,15 @@ internal sealed class Program(string directory)
                     await controller.DisconnectAsync();
                     break;
                 case "setAutoBest": await controller.SetAutoBestAsync(cmd.BoolValue!.Value); break;
+                case "setTunMode":
+                    if (cmd.BoolValue == true && LinuxTunSetup.Error() is { } reason)
+                    {
+                        Send(new { type = "toast", level = "error", message = reason });
+                        Send(new { type = "snapshot", data = await controller.GetSnapshotAsync() });
+                        break;
+                    }
+                    await controller.SetTunModeAsync(cmd.BoolValue!.Value);
+                    break;
                 case "setSysProxy" when GnomeProxyDriver.IsSupported:
                     await controller.SetSysProxyAsync(cmd.BoolValue!.Value); break;
                 case "refreshCachedRanking": await controller.RefreshCachedRankingAsync(); break;

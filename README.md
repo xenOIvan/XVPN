@@ -8,7 +8,7 @@ See **Settings → About** for project credits and the [GitHub repository](https
 
 ## Linux preview
 
-[Linux setup and build instructions](docs/linux.md) cover the x86-64 package, desktop dependencies and local proxy setup. Run `bash tools/build-linux.sh` to build it from source. Linux supports local SOCKS5 and optional GNOME proxy settings. Full-system tunneling and protected backup files are Windows features.
+[Linux setup and build instructions](docs/linux.md) cover the x86-64 package, desktop dependencies and local proxy setup. Run `bash tools/build-linux.sh` to build it from source. Linux supports local SOCKS5, GNOME proxy settings and optional full-system TUN with a separately installed network helper. Protected backup files require Windows.
 
 ## Windows at a Glance
 

@@ -8,6 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../XVPN.Core/XVPN.Core.csproj" />
     <Content Include="../XVPN.App/wwwroot/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="desktop.py;bridge.js;XVPN" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="desktop.py;bridge.js;XVPN;tun-launch.py;xvpn-tun" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

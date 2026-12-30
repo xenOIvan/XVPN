@@ -432,6 +432,11 @@ public class CoreManager
 
         try
         {
+            if (Utils.IsLinux() && isTunLaunch && coreInfo.CoreType == ECoreType.Xray)
+            {
+                if (string.IsNullOrEmpty(stdinJson)) throw new InvalidOperationException("TUN requires in-memory configuration.");
+                return await RunProcessNormal(fileName, coreInfo, configPath, displayLog, stdinJson, linuxTun: true);
+            }
             if (mayNeedSudo
                 && ShouldRunAsSudo(isTunLaunch, coreInfo.CoreType, Utils.IsNonWindows()))
             {
@@ -450,7 +455,7 @@ public class CoreManager
         }
     }
 
-    private async Task<ProcessService?> RunProcessNormal(string fileName, CoreInfo? coreInfo, string configPath, bool displayLog, string? stdinJson)
+    private async Task<ProcessService?> RunProcessNormal(string fileName, CoreInfo? coreInfo, string configPath, bool displayLog, string? stdinJson, bool linuxTun = false)
     {
         var environmentVars = new Dictionary<string, string>();
         foreach (var kv in coreInfo.Environment)
@@ -467,7 +472,8 @@ public class CoreManager
             displayLog: displayLog,
             redirectInput: stdinJson != null,
             environmentVars: environmentVars,
-            updateFunc: _updateFunc
+            updateFunc: _updateFunc,
+            linuxTun: linuxTun
         );
 
         try

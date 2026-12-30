@@ -1663,3 +1663,5 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
   .god .daily-traffic{min-height:122px}
   .god #dailyChart{flex-basis:44px}
 }
+
+.tun-install{display:block;overflow-wrap:anywhere;line-height:1.6;padding:8px 12px;background:rgba(0,0,0,.2);border-radius:8px;user-select:text;-webkit-user-select:text}

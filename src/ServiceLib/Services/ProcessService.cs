@@ -5,6 +5,7 @@ public class ProcessService : IDisposable
     private readonly Process _process;
     private readonly Func<bool, string, Task>? _updateFunc;
     private bool _isDisposed;
+    private readonly bool _linuxTun;
 
     public bool Started { get; private set; }
     public int Id => _process.Id;
@@ -19,7 +20,8 @@ public class ProcessService : IDisposable
         bool displayLog,
         bool redirectInput,
         Dictionary<string, string>? environmentVars,
-        Func<bool, string, Task>? updateFunc)
+        Func<bool, string, Task>? updateFunc,
+        bool linuxTun = false)
     {
         _updateFunc = updateFunc;
 
@@ -49,6 +51,16 @@ public class ProcessService : IDisposable
             }
         }
 
+        _linuxTun = linuxTun;
+        if (linuxTun)
+        {
+            var start = _process.StartInfo;
+            start.FileName = "/usr/bin/python3";
+            start.Arguments = "";
+            start.ArgumentList.Add("-I");
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "tun-launch.py"));
+            start.ArgumentList.Add(fileName);
+        }
         RegisterEventHandlers(displayLog);
     }
 
@@ -87,7 +99,8 @@ public class ProcessService : IDisposable
 
         try
         {
-            _process.Kill(entireProcessTree: true);
+            // The Polkit helper must outlive Xray briefly to undo its routing policy.
+            _process.Kill(entireProcessTree: !_linuxTun);
         }
         catch (InvalidOperationException) when (_process.HasExited)
         {
@@ -157,7 +170,7 @@ public class ProcessService : IDisposable
                 }
                 catch { }
 
-                _process.Kill(entireProcessTree: true);
+                _process.Kill(entireProcessTree: !_linuxTun);
             }
 
             _process.Dispose();
