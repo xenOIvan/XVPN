@@ -2,6 +2,9 @@
   "use strict";
 
   const linux = window.xvpnLinux;
+  const mac = Boolean(window.xvpnMac);
+  const unix = linux || mac;
+  const shortcut = mac ? "⌘" : "Ctrl+";
   const systemProxy = !linux || linux.systemProxy;
   const MAX_ERRORS = 50;
   const KNOWN_FLAGS = new Set([
@@ -574,7 +577,7 @@
         '<button type="button" class="banner-btn" data-action="take-over-legacy">Retry connection</button>' +
       '</div>';
     }
-    if (!linux && (state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
+    if (!unix && (state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
       html += '<div class="banner info" role="alert">' +
         '<span class="grow trunc">Admin required for TUN</span>' +
         '<button type="button" class="banner-btn" data-action="restart-as-admin">Restart as Admin</button>' +
@@ -648,7 +651,7 @@
     const proto = formatProtoBadge(s);
     const idAttr = esc(s.indexId);
     return '<div class="srv-row' + (selected ? " selected-srv" : "") + (isActive ? " active-srv" : "") + '" data-srv-id="' + idAttr + '"' + (isActive ? ' data-active-srv="true"' : "") + '>' +
-      '<button type="button" class="srv-pick" aria-pressed="' + selected + '" title="Double-click to connect. Delete to remove. Ctrl+Z to undo." data-action="select-srv" data-id="' + idAttr + '">' +
+      '<button type="button" class="srv-pick" aria-pressed="' + selected + '" title="Double-click to connect. Delete to remove. ' + shortcut + 'Z to undo." data-action="select-srv" data-id="' + idAttr + '">' +
         flagHtml(s.countryCode) +
         '<span class="grow">' +
           '<span class="srv-title">' +
@@ -816,7 +819,7 @@
   }
 
   function windowControls() {
-    if (linux) return "";
+    if (unix) return "";
     return '<button type="button" class="icon-btn" data-action="hide-to-tray" aria-label="Minimize to tray" title="Minimize to tray">' + svgIcon(ICON_MINUS, 15) + '</button>' +
       '<button type="button" class="icon-btn" data-action="maximize"></button>' +
       '<button type="button" class="icon-btn quit-btn" data-action="quit" aria-label="Quit XVPN" title="Quit XVPN. If connected, reconnect on next launch.">' + svgIcon("M5 5l14 14M19 5L5 19", 17) + '</button>';
@@ -1000,9 +1003,10 @@
 
       '<div class="pad-block">' +
         '<div class="switch-row">' +
+          (mac ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></button>' :
           '<button type="button" class="sw" id="tunSwitch" aria-pressed="false" data-action="toggle-tun">' +
             '<span class="sw-text"><b>Tunnel Entire System</b><small class="mono">xray_tun</small></span><span class="sw-track"></span>' +
-          '</button>' +
+          '</button>') +
           (!systemProxy ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></button>' :
           '<button type="button" class="sw" id="proxySwitch" aria-pressed="false" data-action="toggle-proxy">' +
             '<span class="sw-text"><b>System Proxy</b><small class="mono" id="proxyPortLabel">:' + esc(state.localPort) + '</small></span><span class="sw-track"></span>' +
@@ -1014,7 +1018,7 @@
         '<div class="server-actions">' +
           '<button type="button" id="updateAllBtn" class="btn-primary" data-action="run-update" title="Update subscriptions, test all servers and sort by score">' +
             svgIcon("M20 11a8 8 0 1 0-2 6M20 5v6h-6",18) + 'Update, test &amp; sort</button>' +
-          '<button type="button" class="add-links" data-action="add-links" aria-haspopup="dialog" aria-keyshortcuts="Control+V" aria-label="Add subscription or connection" title="Add subscription or connection (Ctrl+V)">' +
+          '<button type="button" class="add-links" data-action="add-links" aria-haspopup="dialog" aria-keyshortcuts="' + (mac ? 'Meta' : 'Control') + '+V" aria-label="Add subscription or connection" title="Add subscription or connection (' + shortcut + 'V)">' +
             svgIcon("M12 5v14M5 12h14",18) + 'Add</button>' +
         '</div>' +
         '<div id="listCache" class="cache-note"></div>' +
@@ -1062,7 +1066,7 @@
     ["sources","Sources","M3 5h18v6H3zM3 14h18v6H3zM7 8h1m-1 9h1"],
     ["backup","Backup","M4 4h16v16H4zM8 4v6h8V4M8 20v-6h8v6"],
     ["about","About","M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 8v.25M11 12h1v4h1"]
-  ].filter(([tab]) => !linux || tab !== "backup");
+  ].filter(([tab]) => !unix || tab !== "backup");
   function settingCard(title,body) {
     return '<section class="set-card"><h3 class="sec-label">' + title + '</h3>' + body + '</section>';
   }
@@ -1117,21 +1121,21 @@
           selectField("activityLimit","History limit",null,"Recent entries per log type."));
       case "network":
         return settingCard("Traffic capture",
-          toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,linux ?
+          (mac ? '<p class="settings-note">Use SOCKS5 in individual apps or enable System Proxy for apps that follow macOS settings.</p>' : toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,linux ?
             "Route system traffic through XVPN. Authorize the network helper when connecting." :
-            "Route device traffic through the virtual adapter.") +
+            "Route device traffic through the virtual adapter.")) +
           (linux ? '<p class="settings-note">One-time setup from your extracted XVPN folder</p>' +
             '<code class="selectable tun-install">sudo install -D -o root -g root -m 0755 xvpn-tun /usr/local/libexec/xvpn-tun</code>' +
             '<p class="settings-note">With the tunnel off, configure apps to use SOCKS5 at 127.0.0.1 on the port below.</p>' : "") +
           (systemProxy ? toggleField("sysProxyEnabled","System Proxy",state.sysProxyEnabled,
-            linux ? "For apps using GNOME proxy settings." : "For apps using Windows proxy settings.") : "") +
+            mac ? "Uses SOCKS on your current network service. Requires permission to change network settings." : linux ? "For apps using GNOME proxy settings." : "For apps using Windows proxy settings.") : "") +
           '<label class="preference">' + settingLabel("Local proxy port","127.0.0.1 · 1 to " + maxLocalPort) +
           '<input class="inp num" id="localPort" type="number" step="1" min="1" max="' + maxLocalPort + '" data-setting="localPort" value="' +
           state.localPort + '"></label>') +
           settingCard("Server visibility",
           toggleField("hideNoTls","Hide unencrypted servers",state.hideNoTls,"Filters the list only. " + getNoTlsCount() + " profiles without encryption.")) +
           settingCard("Runtime",
-          (linux ? "" : '<div class="status-row"><span>Administrator</span><span id="adminModeCell"></span></div>') +
+          (unix ? "" : '<div class="status-row"><span>Administrator</span><span id="adminModeCell"></span></div>') +
           '<div class="status-row"><span>Blocked requests</span><span id="blockedEgressCount" class="num">0</span></div>' +
           '<p class="settings-note">Disconnect before changing the local proxy port.</p>');
       case "routing":
@@ -1156,7 +1160,7 @@
       case "sources":
         return settingCard("Import",
           '<button class="btn-primary" data-action="add-links">Add subscription or connection</button>' +
-          toggleField("pasteImport","Quick paste",options.pasteImport,"Press Ctrl+V outside text fields to add links and refresh.") +
+          toggleField("pasteImport","Quick paste",options.pasteImport,"Press " + shortcut + "V outside text fields to add links and refresh.") +
           '<p class="settings-note">Subscriptions refresh as soon as you add them. Only use links from providers you trust.</p><div id="sourceStatus" class="source-status" role="status"></div>') +
           settingCard("Subscriptions · " + state.subscriptions.length, sourceList()) +
           settingCard("Manual connections",'<p class="settings-note">' +
@@ -1166,7 +1170,7 @@
           '<div class="about-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",44) +
           '<div><h2>XVPN <span id="aboutVersion" class="num">' + esc(state.version) + '</span></h2>' +
           '<p>Created by <strong>Mohammad Kani</strong></p></div></div>' +
-          '<p>A ' + (linux ? "Linux" : "Windows") + ' client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
+          '<p>A ' + (mac ? "macOS" : linux ? "Linux" : "Windows") + ' client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
           '<a class="about-project" href="https://github.com/xenOIvan/XVPN" target="_blank" rel="noopener noreferrer">' +
           '<span>View project on GitHub<small class="selectable">github.com/xenOIvan/XVPN</small></span>' +
           svgIcon("M14 4h6v6M20 4 9 15M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",18) + '</a>' +
@@ -1268,7 +1272,7 @@
     } else if (key === "hideNoTls") {
       return post({cmd:"setHideNoTls",hide:value});
     } else if (key === "tunEnabled" || key === "sysProxyEnabled") {
-      if (!linux && key==="tunEnabled" && value && !state.isAdmin) {
+      if (!unix && key==="tunEnabled" && value && !state.isAdmin) {
         input.checked = false;
         return showToast("Use Restart as Admin below before enabling TUN.", "warn");
       }
@@ -1583,8 +1587,8 @@
     }
     if (clock) {
       clock.textContent = state.cleanupPending ? "Press power to retry disconnect" : state.connecting
-        ? (linux && !state.tunEnabled ? "Starting proxy…" : "Establishing tunnel…")
-        : (state.connected ? fmtTime(state.sessionSeconds) : linux && !state.tunEnabled ? "Proxy stopped" : "Tunnel stopped");
+        ? (unix && !state.tunEnabled ? "Starting proxy…" : "Establishing tunnel…")
+        : (state.connected ? fmtTime(state.sessionSeconds) : unix && !state.tunEnabled ? "Proxy stopped" : "Tunnel stopped");
     }
     if (heroPort) {
       heroPort.textContent = "· Port " + state.localPort;
@@ -2167,7 +2171,7 @@
           updateBanners();
           break;
         case "toggle-tun":
-          if (!linux && !state.isAdmin && !state.tunEnabled) {
+          if (!unix && !state.isAdmin && !state.tunEnabled) {
             state.needsAdminPrompt = true;
             updateBanners();
             return;
@@ -2327,10 +2331,10 @@
       }
       if (godMode || state.view !== "home" || state.logWindow || ev.repeat || ev.isComposing ||
           ev.target.closest?.("input,textarea,select,[contenteditable]")) return;
-      if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && (ev.code === "KeyZ" || ev.key.toLowerCase() === "z")) {
+      if ((mac ? ev.metaKey : ev.ctrlKey) && !ev.altKey && !ev.shiftKey && (ev.code === "KeyZ" || ev.key.toLowerCase() === "z")) {
         ev.preventDefault();
         post({ cmd: "undoDelete" });
-      } else if (ev.key === "Delete" && state.selectedId && !ev.ctrlKey && !ev.altKey && !ev.shiftKey) {
+      } else if ((ev.key === "Delete" || (mac && ev.key === "Backspace")) && !ev.metaKey && state.selectedId && !ev.ctrlKey && !ev.altKey && !ev.shiftKey) {
         ev.preventDefault();
         post({ cmd: "deleteServer", indexId: state.selectedId });
       } else if (ev.key === "Enter" && ev.target.matches?.(".srv-pick")) {

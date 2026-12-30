@@ -1,4 +1,4 @@
-"""Offline Linux integration test with temporary profiles and a loopback SOCKS peer."""
+"""Offline desktop integration test with temporary profiles and a loopback SOCKS peer."""
 import json
 import os
 from pathlib import Path
@@ -25,7 +25,8 @@ def peer(listener):
         conn.sendall(conn.recv(64))
 
 def launch(home, allow_errors=False):
-    proc = subprocess.Popen([package / "xvpn-host"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    args = ["--smoke-home", home] if sys.platform == "darwin" else []
+    proc = subprocess.Popen([package / "xvpn-host", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, env=dict(os.environ, XDG_DATA_HOME=home, XDG_CURRENT_DESKTOP=""))
     events = queue.Queue()
     def read():

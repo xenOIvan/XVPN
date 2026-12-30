@@ -6,8 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../XVPN.Unix/Program.cs" Link="Program.cs" />
+    <Content Include="../XVPN.Unix/bridge.js" Link="bridge.js" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../XVPN.Core/XVPN.Core.csproj" />
     <Content Include="../XVPN.App/wwwroot/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="desktop.py;bridge.js;XVPN;tun-launch.py;xvpn-tun" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="desktop.py;XVPN;tun-launch.py;xvpn-tun" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -9,16 +9,16 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libsqlite3-0
 With the archive and checksum in the same directory, verify the download and start as your normal desktop user.
 
 ```sh
-sha256sum -c XVPN-0.1.26-linux-x64.tar.gz.sha256
-tar -xzf XVPN-0.1.26-linux-x64.tar.gz
-cd XVPN-0.1.26-linux-x64
+sha256sum -c XVPN-0.1.27-linux-x64.tar.gz.sha256
+tar -xzf XVPN-0.1.27-linux-x64.tar.gz
+cd XVPN-0.1.27-linux-x64
 ./XVPN
 ```
 
 ## Connect
 
 1. Paste a trusted server link or subscription with Ctrl+V. A subscription is fetched immediately.
-2. Choose a server and connect. Check the local SOCKS5 address in Quick mode. The default is `127.0.0.1:10808`.
+2. Choose a server and connect. Check the local port under **Settings → Network**. The default is `127.0.0.1:10808`.
 3. For proxy-only use, leave **Tunnel Entire System** off. Configure your app to use that SOCKS5 proxy. Enable DNS through SOCKS when supported. On GNOME you can instead switch on **System Proxy** for applications that follow desktop settings. This requires a user D-Bus session, `gsettings`, and an inactive GNOME proxy without HTTP authentication.
 
 ## Tunnel Entire System

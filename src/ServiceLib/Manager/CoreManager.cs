@@ -111,7 +111,7 @@ public class CoreManager
         }
 
         var node = mainContext.Node;
-        var useStdin = (Utils.IsWindows() || Utils.IsLinux()) && mainContext.RunCoreType == ECoreType.Xray;
+        var useStdin = (Utils.IsWindows() || Utils.IsLinux() || Utils.IsMacOS()) && mainContext.RunCoreType == ECoreType.Xray;
         var fileName = useStdin ? null : Utils.GetBinConfigPath(Global.CoreConfigFileName);
         var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
         if (result.Success != true)
@@ -295,7 +295,7 @@ public class CoreManager
         }
 
         var preCoreType = preContext.RunCoreType;
-        var useStdin = (Utils.IsWindows() || Utils.IsLinux()) && preCoreType == ECoreType.Xray;
+        var useStdin = (Utils.IsWindows() || Utils.IsLinux() || Utils.IsMacOS()) && preCoreType == ECoreType.Xray;
         var fileName = useStdin ? null : Utils.GetBinConfigPath(Global.CorePreConfigFileName);
         var result = await CoreConfigHandler.GenerateClientConfig(preContext, fileName);
         if (!result.Success)

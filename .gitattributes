@@ -3,6 +3,8 @@
 *.png binary
 *.py text eol=lf
 *.sh text eol=lf
+*.command text eol=lf
+*.swift text eol=lf
 src/XVPN.Linux/XVPN text eol=lf
 src/XVPN.Linux/xvpn-tun text eol=lf
 *.yml text eol=lf

@@ -570,7 +570,7 @@ public static class XvpnTestAndScoreService
                 }
 
                 if (readyCount == portsToVerify.Count && !proc.HasExited
-                    && (!OperatingSystem.IsLinux() || XvpnController.LinuxOwnsListeners(expectedPorts, proc.Id, null)))
+                    && XvpnController.OwnsUnixListeners(expectedPorts, proc.Id, null))
                 {
                     allReady = true;
                     break;

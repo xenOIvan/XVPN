@@ -2069,12 +2069,39 @@ public sealed partial class XvpnController
                 return false;
             }
         }
-        else if (OperatingSystem.IsLinux() && !LinuxOwnsListeners([port], mainPid, prePid))
+        else if (!OwnsUnixListeners([port], mainPid, prePid))
         {
             return false;
         }
 
         return await ProbeSocks5NoAuthAsync(IPAddress.Loopback, port, 180, ct).ConfigureAwait(false);
+    }
+
+    internal static bool OwnsUnixListeners(IReadOnlyCollection<int> ports, int? mainPid, int? prePid)
+    {
+        if (OperatingSystem.IsLinux()) return LinuxOwnsListeners(ports, mainPid, prePid);
+        if (!OperatingSystem.IsMacOS()) return true;
+        var pids = string.Join(",", new[] { mainPid, prePid }.Where(id => id > 0));
+        if (ports.Count == 0 || pids.Length == 0) return false;
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/sbin/lsof")
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+                ArgumentList = { "-nP", "-a", "-p", pids, "-i4TCP", "-sTCP:LISTEN", "-Fn" }
+            });
+            if (process == null) return false;
+            var output = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(2000))
+            {
+                process.Kill();
+                return false;
+            }
+            var listeners = output.GetAwaiter().GetResult().Split('\n').ToHashSet();
+            return process.ExitCode == 0 && ports.All(port => listeners.Contains($"n127.0.0.1:{port}"));
+        }
+        catch { return false; }
     }
 
     // Match Linux TCP listener inodes against open sockets in the child processes.

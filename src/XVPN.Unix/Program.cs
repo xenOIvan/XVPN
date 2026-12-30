@@ -4,34 +4,56 @@ using ServiceLib.Helper;
 using ServiceLib.Security;
 using XVPN.Core;
 
-namespace XVPN.Linux;
+#if MAC_DESKTOP
+using ProxyDriver = XVPN.Mac.MacProxyDriver;
+#else
+using ProxyDriver = XVPN.Linux.GnomeProxyDriver;
+#endif
+
+namespace XVPN.Unix;
 
 internal sealed class Program(string directory)
 {
-    private readonly XvpnController controller = new(new GnomeProxyDriver());
-    private readonly XvpnResumeState resume = new(directory, "linux");
-    private readonly string preferences = Path.Combine(directory, "guiConfigs", "linux-display.json");
+#if MAC_DESKTOP
+    private const string Platform = "macos";
+    private const string SQLite = "/usr/lib/libsqlite3.dylib";
+#else
+    private const string Platform = "linux";
+    private const string SQLite = "libsqlite3.so.0";
+#endif
+    private readonly XvpnController controller = new(new ProxyDriver());
+    private readonly XvpnResumeState resume = new(directory, Platform);
+    private readonly string preferences = Path.Combine(directory, "guiConfigs", Platform + "-display.json");
     private readonly TextWriter output = Console.Out;
     private readonly CancellationTokenSource stop = new();
     private static readonly JsonSerializerOptions Json = XvpnJson.CamelCaseCompact;
 
     public static async Task<int> Main(string[] args)
     {
+#if MAC_DESKTOP
+        if (!OperatingSystem.IsMacOS()) return 1;
+#else
         if (!OperatingSystem.IsLinux()) return 1;
+#endif
         try
         {
             if (args is ["--self-test"])
             {
-                GnomeProxyDriver.SelfTest();
+                ProxyDriver.SelfTest();
                 Console.WriteLine("Proxy checks passed.");
                 return 0;
             }
 
-            // Use the distro SQLite ABI on older glibc releases as well as current desktops.
+            // Bind SQLitePCL to the operating system SQLite library.
             NativeLibrary.SetDllImportResolver(typeof(SQLitePCL.SQLite3Provider_e_sqlite3).Assembly,
-                (name, _, _) => name == "e_sqlite3" ? NativeLibrary.Load("libsqlite3.so.0") : IntPtr.Zero);
+                (name, _, _) => name == "e_sqlite3" ? NativeLibrary.Load(SQLite) : IntPtr.Zero);
+#if MAC_DESKTOP
+            var root = args is ["--smoke-home", var temp] ? temp :
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support");
+#else
             var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
                 Environment.SpecialFolderOption.Create);
+#endif
             if (!Path.IsPathFullyQualified(root)) throw new IOException("Missing data home");
             var directory = Path.Combine(root, "xvpn");
             const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -80,7 +102,8 @@ internal sealed class Program(string directory)
         {
             await controller.InitializeAsync(false, directory);
             var first = await controller.GetSnapshotAsync();
-            if (!GnomeProxyDriver.IsSupported && first.SysProxyEnabled) await controller.SetSysProxyAsync(false);
+            if (OperatingSystem.IsMacOS() && first.TunEnabled) await controller.SetTunModeAsync(false);
+            if (!ProxyDriver.IsSupported && first.SysProxyEnabled) await controller.SetSysProxyAsync(false);
             controller.SnapshotChanged += snapshot => Send(new { type = "snapshot", data = snapshot });
             controller.SpeedTick += (dlMBps, ulMBps, sessionSeconds) => Send(new
             {
@@ -167,7 +190,7 @@ internal sealed class Program(string directory)
                     await controller.DisconnectAsync();
                     break;
                 case "setAutoBest": await controller.SetAutoBestAsync(cmd.BoolValue!.Value); break;
-                case "setTunMode":
+                case "setTunMode" when OperatingSystem.IsLinux():
                     if (cmd.BoolValue == true && LinuxTunSetup.Error() is { } reason)
                     {
                         Send(new { type = "toast", level = "error", message = reason });
@@ -176,7 +199,7 @@ internal sealed class Program(string directory)
                     }
                     await controller.SetTunModeAsync(cmd.BoolValue!.Value);
                     break;
-                case "setSysProxy" when GnomeProxyDriver.IsSupported:
+                case "setSysProxy" when ProxyDriver.IsSupported:
                     await controller.SetSysProxyAsync(cmd.BoolValue!.Value); break;
                 case "refreshCachedRanking": await controller.RefreshCachedRankingAsync(); break;
                 case "runUpdateAndScore": await controller.RunUpdateTestAndScoreAsync(); break;

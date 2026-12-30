@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../XVPN.Mac/MacProxyDriver.cs" Link="MacProxyDriver.cs" />
     <ProjectReference Include="..\XVPN.Core\XVPN.Core.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
