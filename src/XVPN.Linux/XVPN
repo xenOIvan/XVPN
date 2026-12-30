@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+if [ "$(id -u)" = 0 ]; then
+    echo "Run XVPN as your normal desktop user." >&2
+    exit 1
+fi
+if [ "$#" = 1 ] && [ "$1" = --self-test ]; then
+    exec ./xvpn-host --self-test
+fi
+exec /usr/bin/python3 -I ./desktop.py

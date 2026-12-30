@@ -1406,24 +1406,10 @@ public class Utils
         return await GetCliWrapOutput(Global.LinuxBash, arg);
     }
 
-    public static async Task<string?> SetLinuxChmod(string? fileName)
+    public static Task<string?> SetLinuxChmod(string? fileName)
     {
-        if (fileName.IsNullOrEmpty())
-        {
-            return null;
-        }
-        if (SetUnixFileMode(fileName))
-        {
-            Logging.SaveLog($"Successfully set the file execution permission, {fileName}");
-            return string.Empty;
-        }
-
-        if (fileName.Contains(' '))
-        {
-            fileName = fileName.AppendQuotes();
-        }
-        var arg = new List<string>() { "-c", $"chmod +x {fileName}" };
-        return await GetCliWrapOutput(Global.LinuxBash, arg);
+        // Paths may contain shell metacharacters. Apply permissions directly, never via bash.
+        return Task.FromResult(SetUnixFileMode(fileName) ? string.Empty : null);
     }
 
     public static bool SetUnixFileMode(string? fileName)
@@ -1448,7 +1434,7 @@ public class Utils
             if (File.Exists(fileName))
             {
                 var currentMode = File.GetUnixFileMode(fileName);
-                var executableMode = currentMode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+                var executableMode = currentMode | UnixFileMode.UserExecute;
                 if (currentMode != executableMode)
                 {
                     File.SetUnixFileMode(fileName, executableMode);

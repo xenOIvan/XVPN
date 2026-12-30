@@ -2,5 +2,7 @@
 *.ico binary
 *.png binary
 *.py text eol=lf
+*.sh text eol=lf
+src/XVPN.Linux/XVPN text eol=lf
 *.yml text eol=lf
 .github/public-files text eol=lf

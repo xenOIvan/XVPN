@@ -54,6 +54,8 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
 
     public async Task<XvpnCoreStartResult> StartAndVerifyCoreAsync(Config config, int localPort, CancellationToken ct)
     {
+        if (config.TunModeItem?.EnableTun == true && OperatingSystem.IsLinux())
+            return new(false, "", "System tunneling is unavailable on Linux. Turn it off to use the local proxy.");
         if (config.TunModeItem?.EnableTun == true && !XvpnController.IsRunningAsAdmin())
             return new(false, "", "TUN requires administrator rights. Restart as Admin or switch TUN off.");
         var node = await AppManager.Instance.GetProfileItem(config.IndexId).ConfigureAwait(false);
@@ -105,7 +107,9 @@ internal sealed class DefaultCoreSessionAdapter : IXvpnCoreSessionAdapter
             return new XvpnCoreStartResult(
                 false,
                 node.Remarks ?? string.Empty,
-                $"Xray failed to listen on 127.0.0.1:{localPort}.");
+                OperatingSystem.IsLinux()
+                    ? $"Could not verify Xray on 127.0.0.1:{localPort}. Check the log and access to /proc."
+                    : $"Xray failed to listen on 127.0.0.1:{localPort}.");
         }
 
         return new XvpnCoreStartResult(true, node.Remarks ?? string.Empty, string.Empty);
@@ -700,7 +704,7 @@ public sealed partial class XvpnController
                     _connectedAtUnix = 0;
                     if (!_shuttingDown)
                     {
-                        Notify("Failed to apply Windows System Proxy. Check for another proxy or a Windows policy.");
+                        Notify("Failed to apply System Proxy. Check for another proxy or a desktop policy.");
                         await EmitSnapshotAsync().ConfigureAwait(false);
                     }
                     return false;
@@ -711,7 +715,7 @@ public sealed partial class XvpnController
                 var cleared = await ReleaseOwnedSystemProxyCoreAsync(CancellationToken.None).ConfigureAwait(false);
                 if (!cleared && !_shuttingDown)
                 {
-                    Notify("Failed to clear previous Windows System Proxy.");
+                    Notify("Failed to clear previous System Proxy.");
                 }
             }
 
@@ -833,7 +837,7 @@ public sealed partial class XvpnController
             }
             else if (!proxyClean)
             {
-                Notify("Failed to clear Windows System Proxy; retry disconnect or check system policy.");
+                Notify("Failed to clear System Proxy; retry disconnect or check system policy.");
             }
             else if (wasActive || hadOwnedProxy)
             {
@@ -993,8 +997,8 @@ public sealed partial class XvpnController
                         var released = await ReleaseOwnedSystemProxyCoreAsync(CancellationToken.None).ConfigureAwait(false);
                         _config.SystemProxyItem.SysProxyType = ESysProxyType.ForcedClear;
                         await ConfigHandler.SaveConfig(_config).ConfigureAwait(false);
-                        Notify(released ? "Failed to enable Windows System Proxy."
-                            : "Windows System Proxy may still be active. Switch it off again or disconnect.");
+                        Notify(released ? "Failed to enable System Proxy."
+                            : "System Proxy may still be active. Switch it off again or disconnect.");
                         await EmitSnapshotAsync().ConfigureAwait(false);
                         return;
                     }
@@ -1004,7 +1008,7 @@ public sealed partial class XvpnController
                     var cleared = await ReleaseOwnedSystemProxyCoreAsync(_shutdownCts.Token).ConfigureAwait(false);
                     if (!cleared)
                     {
-                        Notify("Failed to clear Windows System Proxy. Try switching it off again or disconnect.");
+                        Notify("Failed to clear System Proxy. Try switching it off again or disconnect.");
                         await EmitSnapshotAsync().ConfigureAwait(false);
                         return;
                     }
@@ -1956,7 +1960,7 @@ public sealed partial class XvpnController
                 SpeedTick?.Invoke(0, 0, 0);
                 Notify(proxyClean
                     ? "VPN core process exited unexpectedly."
-                    : "VPN core process exited unexpectedly; failed to clear Windows System Proxy.");
+                    : "VPN core process exited unexpectedly; failed to clear System Proxy.");
                 await EmitSnapshotAsync().ConfigureAwait(false);
             }
             finally
@@ -2018,7 +2022,7 @@ public sealed partial class XvpnController
 
         bool IsOwned(int pid) => (mainPid.HasValue && pid == mainPid.Value) || (prePid.HasValue && pid == prePid.Value);
 
-        // Windows System Proxy is configured to 127.0.0.1:{port}; only IPv4 loopback/wildcard ownership qualifies.
+        // System Proxy is configured to 127.0.0.1:{port}; only IPv4 loopback/wildcard ownership qualifies.
         var v4OnPort = v4Listeners.Where(e => e.LocalPort == port).ToList();
         var exactV4 = v4OnPort.Where(e => e.LocalAddress.Equals(IPAddress.Loopback)).ToList();
         if (exactV4.Count > 0)
@@ -2053,8 +2057,55 @@ public sealed partial class XvpnController
                 return false;
             }
         }
+        else if (OperatingSystem.IsLinux() && !LinuxOwnsListeners([port], mainPid, prePid))
+        {
+            return false;
+        }
 
         return await ProbeSocks5NoAuthAsync(IPAddress.Loopback, port, 180, ct).ConfigureAwait(false);
+    }
+
+    // Match Linux TCP listener inodes against open sockets in the child processes.
+    // A successful SOCKS handshake alone could come from a different local proxy.
+    internal static bool LinuxOwnsListeners(IReadOnlyCollection<int> ports, int? mainPid, int? prePid)
+    {
+        if (ports.Count == 0) return false;
+        try
+        {
+            var sockets = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var pid in new[] { mainPid, prePid })
+            {
+                if (pid is not > 0) continue;
+                foreach (var fd in Directory.EnumerateFileSystemEntries($"/proc/{pid}/fd"))
+                {
+                    var target = new FileInfo(fd).LinkTarget;
+                    if (target?.StartsWith("socket:[", StringComparison.Ordinal) == true && target.EndsWith(']'))
+                        sockets.Add(target[8..^1]);
+                }
+            }
+
+            if (sockets.Count == 0) return false;
+            var expected = ports.ToHashSet();
+            var verified = new HashSet<int>();
+            foreach (var row in File.ReadLines("/proc/self/net/tcp"))
+            {
+                var fields = row.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length < 10 || fields[3] != "0A") continue; // TCP_LISTEN
+                var address = fields[1];
+                if (!address.StartsWith("0100007F:", StringComparison.Ordinal)) continue;
+                if (!int.TryParse(address.AsSpan(9), System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture, out var port)
+                    || !expected.Contains(port)) continue;
+                if (!sockets.Contains(fields[9])) return false;
+                verified.Add(port);
+            }
+            return verified.SetEquals(expected);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The process may have exited or procfs may be restricted. Never guess ownership.
+            return false;
+        }
     }
 
     private const int AF_INET = 2;

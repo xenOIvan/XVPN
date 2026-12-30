@@ -1,12 +1,16 @@
-# XVPN for Windows
+# XVPN for Windows and Linux
 
-A fast, minimal, privacy-hardened Windows x64 desktop client for **Xray-core**, built by **Mohammad Kani**. Start in **Quick** mode for one-click daily connections, switch to **Simple** to compare servers beside live throughput and destination metrics, or open **Advanced** for protocol details, search, routing rules, and full traffic inspection.
+An x64 desktop client for **Xray-core**, built by **Mohammad Kani**. Start in **Quick** mode for one-click daily connections, switch to **Simple** to compare servers beside live throughput and destination metrics, or open **Advanced** for protocol details, search, routing rules, and full traffic inspection.
 
 See **Settings → About** for project credits and the [GitHub repository](https://github.com/xenOIvan/XVPN).
 
 ![XVPN Quick Mode](docs/screenshots/quick-connected.png)
 
-## At a Glance
+## Linux preview
+
+[Linux setup and build instructions](docs/linux.md) cover the x86-64 package, desktop dependencies and local proxy setup. Run `bash tools/build-linux.sh` to build it from source. Linux supports local SOCKS5 and optional GNOME proxy settings. Full-system tunneling and protected backup files are Windows features.
+
+## Windows at a Glance
 
 - **Three interface modes (`Quick` · `Simple` · `Advanced`)** — Start clean with a single power button and 60-second throughput graph, or open server rankings, destination metrics, and raw traffic logs when you need them.
 - **Instant startup from cached rankings (~1.7 s)** — Restores your last measured latency and speed results from the local database so you can connect immediately without waiting minutes for a full scan.

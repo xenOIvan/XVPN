@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  const linux = window.xvpnLinux;
+  const systemProxy = !linux || linux.systemProxy;
   const MAX_ERRORS = 50;
   const KNOWN_FLAGS = new Set([
     "DE", "NL", "CH", "SE", "FI", "AT", "FR", "TR",
@@ -814,6 +816,7 @@
   }
 
   function windowControls() {
+    if (linux) return "";
     return '<button type="button" class="icon-btn" data-action="hide-to-tray" aria-label="Minimize to tray" title="Minimize to tray">' + svgIcon(ICON_MINUS, 15) + '</button>' +
       '<button type="button" class="icon-btn" data-action="maximize"></button>' +
       '<button type="button" class="icon-btn quit-btn" data-action="quit" aria-label="Quit XVPN" title="Quit XVPN. If connected, reconnect on next launch.">' + svgIcon("M5 5l14 14M19 5L5 19", 17) + '</button>';
@@ -997,12 +1000,14 @@
 
       '<div class="pad-block">' +
         '<div class="switch-row">' +
+          (linux ? '<div class="sw"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></div>' :
           '<button type="button" class="sw" id="tunSwitch" aria-pressed="false" data-action="toggle-tun">' +
             '<span class="sw-text"><b>Tunnel Entire System</b><small class="mono">xray_tun</small></span><span class="sw-track"></span>' +
-          '</button>' +
+          '</button>') +
+          (!systemProxy ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>App proxy</b><small>Setup instructions</small></span></button>' :
           '<button type="button" class="sw" id="proxySwitch" aria-pressed="false" data-action="toggle-proxy">' +
             '<span class="sw-text"><b>System Proxy</b><small class="mono" id="proxyPortLabel">:' + esc(state.localPort) + '</small></span><span class="sw-track"></span>' +
-          '</button>' +
+          '</button>') +
         '</div>' +
       '</div>' +
 
@@ -1058,7 +1063,7 @@
     ["sources","Sources","M3 5h18v6H3zM3 14h18v6H3zM7 8h1m-1 9h1"],
     ["backup","Backup","M4 4h16v16H4zM8 4v6h8V4M8 20v-6h8v6"],
     ["about","About","M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 8v.25M11 12h1v4h1"]
-  ];
+  ].filter(([tab]) => !linux || tab !== "backup");
   function settingCard(title,body) {
     return '<section class="set-card"><h3 class="sec-label">' + title + '</h3>' + body + '</section>';
   }
@@ -1113,15 +1118,17 @@
           selectField("activityLimit","History limit",null,"Recent entries per log type."));
       case "network":
         return settingCard("Traffic capture",
-          toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,"Route device traffic through the virtual adapter.") +
-          toggleField("sysProxyEnabled","System Proxy",state.sysProxyEnabled,"For apps using Windows proxy settings.") +
+          (linux ? '<p class="settings-note">Use SOCKS5 at 127.0.0.1 with the port below. Only configured apps use the proxy.</p>' :
+          toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,"Route device traffic through the virtual adapter.")) +
+          (systemProxy ? toggleField("sysProxyEnabled","System Proxy",state.sysProxyEnabled,
+            linux ? "For apps using GNOME proxy settings." : "For apps using Windows proxy settings.") : "") +
           '<label class="preference">' + settingLabel("Local proxy port","127.0.0.1 · 1 to " + maxLocalPort) +
           '<input class="inp num" id="localPort" type="number" step="1" min="1" max="' + maxLocalPort + '" data-setting="localPort" value="' +
           state.localPort + '"></label>') +
           settingCard("Server visibility",
           toggleField("hideNoTls","Hide unencrypted servers",state.hideNoTls,"Filters the list only. " + getNoTlsCount() + " profiles without encryption.")) +
           settingCard("Runtime",
-          '<div class="status-row"><span>Administrator</span><span id="adminModeCell"></span></div>' +
+          (linux ? "" : '<div class="status-row"><span>Administrator</span><span id="adminModeCell"></span></div>') +
           '<div class="status-row"><span>Blocked requests</span><span id="blockedEgressCount" class="num">0</span></div>' +
           '<p class="settings-note">Disconnect before changing the local proxy port.</p>');
       case "routing":
@@ -1156,7 +1163,7 @@
           '<div class="about-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",44) +
           '<div><h2>XVPN <span id="aboutVersion" class="num">' + esc(state.version) + '</span></h2>' +
           '<p>Created by <strong>Mohammad Kani</strong></p></div></div>' +
-          '<p>A Windows client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
+          '<p>A ' + (linux ? "Linux" : "Windows") + ' client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
           '<a class="about-project" href="https://github.com/xenOIvan/XVPN" target="_blank" rel="noopener noreferrer">' +
           '<span>View project on GitHub<small class="selectable">github.com/xenOIvan/XVPN</small></span>' +
           svgIcon("M14 4h6v6M20 4 9 15M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",18) + '</a>' +
@@ -1278,7 +1285,10 @@
 
   function syncNetwork(busy) {
     for (const key of ["tunEnabled","sysProxyEnabled","hideNoTls"])
-      document.querySelector('[data-setting="'+key+'"]').checked = state[key];
+    {
+      const field = document.querySelector('[data-setting="'+key+'"]');
+      if (field) field.checked = state[key];
+    }
     const port = byId("localPort");
     port.disabled = busy || state.connected;
     if (port!==document.activeElement) port.value = state.localPort;
@@ -1570,8 +1580,8 @@
     }
     if (clock) {
       clock.textContent = state.cleanupPending ? "Press power to retry disconnect" : state.connecting
-        ? "Establishing tunnel…"
-        : (state.connected ? fmtTime(state.sessionSeconds) : "Tunnel stopped");
+        ? (linux ? "Starting proxy…" : "Establishing tunnel…")
+        : (state.connected ? fmtTime(state.sessionSeconds) : linux ? "Proxy stopped" : "Tunnel stopped");
     }
     if (heroPort) {
       heroPort.textContent = "· Port " + state.localPort;
@@ -1609,6 +1619,8 @@
   }
 
   function updateSwitches() {
+    const endpoint = byId("linuxEndpoint");
+    if (endpoint) endpoint.textContent = "127.0.0.1:" + state.localPort;
     const tun = document.getElementById("tunSwitch");
     if (tun) tun.setAttribute("aria-pressed", state.tunEnabled ? "true" : "false");
     const proxy = document.getElementById("proxySwitch");
@@ -2153,6 +2165,9 @@
             return;
           }
           post({ cmd: "setTunMode", enabled: !state.tunEnabled });
+          break;
+        case "proxy-help":
+          showToast("Connect, then set the app’s SOCKS5 proxy to 127.0.0.1, port " + state.localPort + ". Enable proxy DNS if available.", "info");
           break;
         case "toggle-proxy":
           post({ cmd: "setSysProxy", enabled: !state.sysProxyEnabled });

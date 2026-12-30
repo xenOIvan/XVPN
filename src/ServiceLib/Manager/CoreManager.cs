@@ -57,7 +57,7 @@ public class CoreManager
         _updateFunc = updateFunc;
 
         //Copy the bin folder to the storage location (for init)
-        if (Environment.GetEnvironmentVariable(Global.LocalAppData) == "1")
+        if (string.IsNullOrEmpty(Utils.CustomStartupPath) && Environment.GetEnvironmentVariable(Global.LocalAppData) == "1")
         {
             var fromPath = Utils.GetBaseDirectory("bin");
             var toPath = Utils.GetBinPath("");
@@ -111,7 +111,7 @@ public class CoreManager
         }
 
         var node = mainContext.Node;
-        var useStdin = Utils.IsWindows() && mainContext.RunCoreType == ECoreType.Xray;
+        var useStdin = (Utils.IsWindows() || Utils.IsLinux()) && mainContext.RunCoreType == ECoreType.Xray;
         var fileName = useStdin ? null : Utils.GetBinConfigPath(Global.CoreConfigFileName);
         var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
         if (result.Success != true)
@@ -295,7 +295,7 @@ public class CoreManager
         }
 
         var preCoreType = preContext.RunCoreType;
-        var useStdin = Utils.IsWindows() && preCoreType == ECoreType.Xray;
+        var useStdin = (Utils.IsWindows() || Utils.IsLinux()) && preCoreType == ECoreType.Xray;
         var fileName = useStdin ? null : Utils.GetBinConfigPath(Global.CorePreConfigFileName);
         var result = await CoreConfigHandler.GenerateClientConfig(preContext, fileName);
         if (!result.Success)
@@ -455,7 +455,9 @@ public class CoreManager
         var environmentVars = new Dictionary<string, string>();
         foreach (var kv in coreInfo.Environment)
         {
-            environmentVars[kv.Key] = string.Format(kv.Value, coreInfo.AbsolutePath ? Utils.GetBinConfigPath(configPath).AppendQuotes() : configPath);
+            environmentVars[kv.Key] = coreInfo.CoreType == ECoreType.Xray
+                ? kv.Value
+                : string.Format(kv.Value, coreInfo.AbsolutePath ? Utils.GetBinConfigPath(configPath).AppendQuotes() : configPath);
         }
 
         var procService = new ProcessService(
@@ -471,7 +473,7 @@ public class CoreManager
         try
         {
             await procService.StartAsync(stdinJson: stdinJson);
-            AddProcessJob(procService.Handle);
+            if (Utils.IsWindows()) AddProcessJob(procService.Handle);
             await Task.Delay(100);
             if (procService.HasExited) throw new Exception(ResUI.FailedToRunCore);
             return procService;
@@ -499,17 +501,15 @@ public class CoreManager
         }
     }
 
+    [SupportedOSPlatform("windows")]
     private void AddProcessJob(nint processHandle)
     {
-        if (Utils.IsWindows())
+        _processJob ??= new();
+        try
         {
-            _processJob ??= new();
-            try
-            {
-                _processJob?.AddProcess(processHandle);
-            }
-            catch { }
+            _processJob.AddProcess(processHandle);
         }
+        catch { }
     }
 
     #endregion Process

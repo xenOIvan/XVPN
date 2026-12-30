@@ -143,13 +143,14 @@ public static class XvpnBootstrapService
         // A fresh checkout starts empty. Import only from a source explicitly passed by the caller.
         if (string.IsNullOrWhiteSpace(legacySourceDir)) return;
         var sourceDir = legacySourceDir;
+        var xray = Utils.GetExeName("xray");
 
         // An established runtime is self-contained. Avoid probing or enumerating the
         // old installation on each launch, especially when it lives on a mapped drive.
         if (File.Exists(Path.Combine(dstGuiConfigs, "guiNDB.db")) &&
             File.Exists(Path.Combine(dstGuiConfigs, "guiNConfig.json")) &&
-            File.Exists(Path.Combine(dstBinXray, "xray.exe")) &&
-            File.Exists(Path.Combine(dstBinXray, "wintun.dll")) &&
+            File.Exists(Path.Combine(dstBinXray, xray)) &&
+            (!OperatingSystem.IsWindows() || File.Exists(Path.Combine(dstBinXray, "wintun.dll"))) &&
             File.Exists(Path.Combine(dstBin, "geoip.dat")) &&
             File.Exists(Path.Combine(dstBin, "geosite.dat"))) return;
 
@@ -158,8 +159,9 @@ public static class XvpnBootstrapService
             return;
         }
 
-        CopyIfMissing(Path.Combine(sourceDir, "bin", "xray", "xray.exe"), Path.Combine(dstBinXray, "xray.exe"));
-        CopyIfMissing(Path.Combine(sourceDir, "bin", "xray", "wintun.dll"), Path.Combine(dstBinXray, "wintun.dll"));
+        CopyIfMissing(Path.Combine(sourceDir, "bin", "xray", xray), Path.Combine(dstBinXray, xray));
+        if (OperatingSystem.IsWindows())
+            CopyIfMissing(Path.Combine(sourceDir, "bin", "xray", "wintun.dll"), Path.Combine(dstBinXray, "wintun.dll"));
         CopyIfMissing(Path.Combine(sourceDir, "bin", "geoip.dat"), Path.Combine(dstBin, "geoip.dat"));
         CopyIfMissing(Path.Combine(sourceDir, "bin", "geosite.dat"), Path.Combine(dstBin, "geosite.dat"));
 

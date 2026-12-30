@@ -37,10 +37,6 @@ public static class XvpnTestAndScoreService
         }
 
         var xrayExe = ResolveXrayExecutable();
-        if (string.IsNullOrEmpty(xrayExe))
-        {
-            throw new FileNotFoundException("xray.exe not found in runtime bin directory.");
-        }
 
         var total = profiles.Count;
         var completed = 0;
@@ -117,10 +113,6 @@ public static class XvpnTestAndScoreService
         }
 
         var xrayExe = ResolveXrayExecutable();
-        if (string.IsNullOrEmpty(xrayExe))
-        {
-            throw new FileNotFoundException("xray.exe not found in runtime bin directory.");
-        }
 
         var exMap = (await ProfileExManager.Instance.GetProfileExs().ConfigureAwait(false))
             .GroupBy(x => x.IndexId)
@@ -179,10 +171,6 @@ public static class XvpnTestAndScoreService
         ArgumentNullException.ThrowIfNull(config);
 
         var xrayExe = ResolveXrayExecutable();
-        if (string.IsNullOrEmpty(xrayExe))
-        {
-            throw new FileNotFoundException("xray.exe not found in runtime bin directory.");
-        }
 
         Process? proc;
         int port;
@@ -360,14 +348,9 @@ public static class XvpnTestAndScoreService
 
     private static string ResolveXrayExecutable()
     {
-        var path = Utils.GetBinPath("xray.exe", "xray");
-        if (File.Exists(path))
-        {
-            return path;
-        }
-
-        var alt = Path.Combine(Utils.StartupPath(), "bin", "xray", "xray.exe");
-        return File.Exists(alt) ? alt : string.Empty;
+        var path = Utils.GetBinPath(Utils.GetExeName("xray"), "xray");
+        if (!File.Exists(path)) throw new FileNotFoundException("Xray was not found in the runtime bin directory.");
+        return path;
     }
 
     private static int[] AllocateFreeLoopbackPorts(int count)
@@ -534,6 +517,7 @@ public static class XvpnTestAndScoreService
             CreateNoWindow = true,
         };
         psi.Environment[Global.XrayLocalAsset] = Utils.GetBinPath("");
+        psi.Environment[Global.XrayLocalCert] = Utils.GetBinPath("");
 
         var proc = new Process { StartInfo = psi };
         string? failure = null;
@@ -549,7 +533,7 @@ public static class XvpnTestAndScoreService
         if (!proc.Start())
         {
             proc.Dispose();
-            throw new InvalidOperationException("Failed to start xray.exe for RAM stdin test.");
+            throw new InvalidOperationException("Failed to start Xray for the in-memory test.");
         }
 
         try
@@ -585,7 +569,8 @@ public static class XvpnTestAndScoreService
                     }
                 }
 
-                if (readyCount == portsToVerify.Count && !proc.HasExited)
+                if (readyCount == portsToVerify.Count && !proc.HasExited
+                    && (!OperatingSystem.IsLinux() || XvpnController.LinuxOwnsListeners(expectedPorts, proc.Id, null)))
                 {
                     allReady = true;
                     break;
@@ -604,8 +589,8 @@ public static class XvpnTestAndScoreService
         }
         catch
         {
-            StopAndKillProcess(proc);
-            proc.Dispose();
+            try { StopAndKillProcess(proc); }
+            finally { proc.Dispose(); }
             throw;
         }
     }
@@ -758,12 +743,13 @@ public static class XvpnTestAndScoreService
             if (!proc.HasExited)
             {
                 proc.Kill(entireProcessTree: true);
-                proc.WaitForExit(1500);
+                if (!proc.WaitForExit(1500))
+                    throw new TimeoutException("Xray test process did not stop in time.");
             }
         }
-        catch
+        catch (InvalidOperationException) when (proc.HasExited)
         {
-            // Ignore termination race
+            // The child exited between checking HasExited and calling Kill.
         }
     }
 }

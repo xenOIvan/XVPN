@@ -176,7 +176,7 @@ public sealed class CoreLogicAndSqliteTests
             var runtime = Path.Combine(root.FullName, "runtime");
             var legacy = Path.Combine(root.FullName, "legacy");
             foreach (var relative in new[] { "guiConfigs/guiNDB.db", "guiConfigs/guiNConfig.json",
-                         "bin/xray/xray.exe", "bin/xray/wintun.dll", "bin/geoip.dat", "bin/geosite.dat" })
+                         "bin/xray/" + ServiceLib.Common.Utils.GetExeName("xray"), "bin/xray/wintun.dll", "bin/geoip.dat", "bin/geosite.dat" })
             {
                 var file = Path.Combine(runtime, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);

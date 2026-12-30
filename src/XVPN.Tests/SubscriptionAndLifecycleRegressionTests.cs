@@ -283,7 +283,7 @@ public sealed class SubscriptionAndLifecycleRegressionTests(IsolatedDbFixture fi
     [Fact]
     public async Task RetestSingleAsync_ClearsStaleSpeedAndDelayWhenAllLaunchAttemptsFail()
     {
-        var stubXray = Path.Combine(fixture.TempRoot, "bin", "xray", "xray.exe");
+        var stubXray = Path.Combine(fixture.TempRoot, "bin", "xray", Utils.GetExeName("xray"));
         File.WriteAllText(stubXray, "invalid-executable-stub");
 
         var profile = new ProfileItem
