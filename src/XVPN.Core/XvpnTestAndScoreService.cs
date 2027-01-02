@@ -12,8 +12,16 @@ using ServiceLib.Security;
 
 namespace XVPN.Core;
 
+public interface IXrayBatchTestRunner
+{
+    Task<IAsyncDisposable?> StartAsync(string jsonConfig, IReadOnlyList<int> expectedPorts, CancellationToken ct);
+}
+
 public static class XvpnTestAndScoreService
 {
+    public static IXrayBatchTestRunner? CustomRunner { get; set; }
+    public static Func<bool>? ShouldSkipSpeedTests { get; set; }
+
     private const string LatencyProbeUrl = "https://www.google.com/generate_204";
     private const string PrimarySpeedUrl = "https://speed.cloudflare.com/__down?bytes=6000000";
     private const string FallbackSpeedUrl = "https://cachefly.cachefly.net/10mb.test";
@@ -36,7 +44,8 @@ public static class XvpnTestAndScoreService
             return;
         }
 
-        var xrayExe = ResolveXrayExecutable();
+        var runner = CustomRunner;
+        var xrayExe = runner == null ? ResolveXrayExecutable() : string.Empty;
 
         var total = profiles.Count;
         var completed = 0;
@@ -56,19 +65,19 @@ public static class XvpnTestAndScoreService
         {
             ct.ThrowIfCancellationRequested();
             var chunk = profiles.Skip(offset).Take(batchSize).ToList();
-            var (proc, acceptedTargets) = await StartBatchAsync(xrayExe, chunk, config, (profile, reason) =>
+            var (session, acceptedTargets) = await StartBatchAsync(runner, xrayExe, chunk, config, (profile, reason) =>
             {
                 Record(profile, 0, reason);
                 var done = Interlocked.Increment(ref completed);
                 onProgress?.Invoke($"Latency {done}/{total}", (int)Math.Round(done * 100.0 / total));
             }, ct).ConfigureAwait(false);
-            if (proc == null)
+            if (session == null)
             {
                 await ProfileExManager.Instance.SaveTo().ConfigureAwait(false);
                 continue;
             }
 
-            using var ownedProc = proc;
+            await using var ownedSession = session;
             try
             {
                 using var sem = new SemaphoreSlim(16);
@@ -93,7 +102,6 @@ public static class XvpnTestAndScoreService
             }
             finally
             {
-                StopAndKillProcess(ownedProc);
                 await ProfileExManager.Instance.SaveTo().ConfigureAwait(false);
             }
         }
@@ -112,7 +120,8 @@ public static class XvpnTestAndScoreService
             return;
         }
 
-        var xrayExe = ResolveXrayExecutable();
+        var runner = CustomRunner;
+        var xrayExe = runner == null ? ResolveXrayExecutable() : string.Empty;
 
         var exMap = (await ProfileExManager.Instance.GetProfileExs().ConfigureAwait(false))
             .GroupBy(x => x.IndexId)
@@ -120,45 +129,38 @@ public static class XvpnTestAndScoreService
 
         var total = candidates.Count;
         var completed = 0;
-        var (proc, acceptedTargets) = await StartBatchAsync(xrayExe, candidates, config, (profile, reason) =>
+        var (session, acceptedTargets) = await StartBatchAsync(runner, xrayExe, candidates, config, (profile, reason) =>
         {
             ProfileExManager.Instance.RecordMeasurement(profile.IndexId, 0, 0, reason);
             onMetric?.Invoke(profile.IndexId, 0, null);
             var done = Interlocked.Increment(ref completed);
             onProgress?.Invoke($"Speed {done}/{total}", (int)Math.Round(done * 100.0 / total));
         }, ct).ConfigureAwait(false);
-        if (proc == null) return;
+        if (session == null) return;
 
-        using var ownedProc = proc;
-        try
+        await using var ownedSession = session;
+        using var sem = new SemaphoreSlim(4);
+        var tasks = acceptedTargets.Select(async target =>
         {
-            using var sem = new SemaphoreSlim(4);
-            var tasks = acceptedTargets.Select(async target =>
+            await sem.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                await sem.WaitAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    var mbps = await MeasureDownloadSpeedAsync(target.Port, ct).ConfigureAwait(false);
-                    var speedVal = mbps is > 0 ? Math.Round(mbps.Value, 2) : 0.0;
-                    exMap.TryGetValue(target.Profile.IndexId, out var existingEx);
-                    int? delayMs = existingEx is { Delay: > 0 } ? existingEx.Delay : (existingEx is { Delay: < 0 } ? 0 : null);
-                    ProfileExManager.Instance.RecordMeasurement(target.Profile.IndexId, delayMs ?? 0, (decimal)speedVal, target.Note);
-                    onMetric?.Invoke(target.Profile.IndexId, delayMs, speedVal > 0 ? speedVal : null);
-                }
-                finally
-                {
-                    sem.Release();
-                    var done = Interlocked.Increment(ref completed);
-                    onProgress?.Invoke($"Speed {done}/{total}", (int)Math.Round(done * 100.0 / total));
-                }
-            });
+                var mbps = await MeasureDownloadSpeedAsync(target.Port, ct).ConfigureAwait(false);
+                var speedVal = mbps is > 0 ? Math.Round(mbps.Value, 2) : 0.0;
+                exMap.TryGetValue(target.Profile.IndexId, out var existingEx);
+                int? delayMs = existingEx is { Delay: > 0 } ? existingEx.Delay : (existingEx is { Delay: < 0 } ? 0 : null);
+                ProfileExManager.Instance.RecordMeasurement(target.Profile.IndexId, delayMs ?? 0, (decimal)speedVal, target.Note);
+                onMetric?.Invoke(target.Profile.IndexId, delayMs, speedVal > 0 ? speedVal : null);
+            }
+            finally
+            {
+                sem.Release();
+                var done = Interlocked.Increment(ref completed);
+                onProgress?.Invoke($"Speed {done}/{total}", (int)Math.Round(done * 100.0 / total));
+            }
+        });
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-        }
-        finally
-        {
-            StopAndKillProcess(ownedProc);
-        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     public static async Task<(int DelayMs, double? SpeedMBps, int Score)> RetestSingleAsync(
@@ -170,51 +172,45 @@ public static class XvpnTestAndScoreService
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(config);
 
-        var xrayExe = ResolveXrayExecutable();
+        var runner = CustomRunner;
+        var xrayExe = runner == null ? ResolveXrayExecutable() : string.Empty;
 
-        Process? proc;
+        IAsyncDisposable? session;
         int port;
         string? note = null;
         try
         {
-            var result = await StartBatchAsync(xrayExe, [profile], config, (_, reason) => note = reason, ct).ConfigureAwait(false);
-            proc = result.Process;
+            var result = await StartBatchAsync(runner, xrayExe, [profile], config, (_, reason) => note = reason, ct).ConfigureAwait(false);
+            session = result.Session;
             port = result.Targets.FirstOrDefault()?.Port ?? 0;
             note ??= result.Targets.FirstOrDefault()?.Note;
         }
         catch (InvalidOperationException ex)
         {
             onLaunchFailure?.Invoke(ex);
-            proc = null;
+            session = null;
             port = 0;
         }
 
-        if (proc == null)
+        if (session == null)
         {
             ProfileExManager.Instance.RecordMeasurement(profile.IndexId, 0, 0, note);
             await ProfileExManager.Instance.SaveTo(throwOnFailure: true).ConfigureAwait(false);
             return (0, null, 0);
         }
 
-        using var ownedProc = proc;
-        try
+        await using var ownedSession = session;
+        var delayMs = await ProbeLatencyAsync(port, ct).ConfigureAwait(false);
+        double? speedMBps = null;
+        if (delayMs > 0 && ShouldSkipSpeedTests?.Invoke() != true)
         {
-            var delayMs = await ProbeLatencyAsync(port, ct).ConfigureAwait(false);
-            double? speedMBps = null;
-            if (delayMs > 0)
-            {
-                var measured = await MeasureDownloadSpeedAsync(port, ct).ConfigureAwait(false);
-                if (measured is > 0) speedMBps = Math.Round(measured.Value, 2);
-            }
-            ProfileExManager.Instance.RecordMeasurement(profile.IndexId, delayMs, (decimal)(speedMBps ?? 0), note);
-            await ProfileExManager.Instance.SaveTo(throwOnFailure: true).ConfigureAwait(false);
-            var score = ScoreCalculator.Compute(delayMs, speedMBps, speedWeight);
-            return (delayMs, speedMBps, score);
+            var measured = await MeasureDownloadSpeedAsync(port, ct).ConfigureAwait(false);
+            if (measured is > 0) speedMBps = Math.Round(measured.Value, 2);
         }
-        finally
-        {
-            StopAndKillProcess(ownedProc);
-        }
+        ProfileExManager.Instance.RecordMeasurement(profile.IndexId, delayMs, (decimal)(speedMBps ?? 0), note);
+        await ProfileExManager.Instance.SaveTo(throwOnFailure: true).ConfigureAwait(false);
+        var score = ScoreCalculator.Compute(delayMs, speedMBps, speedWeight);
+        return (delayMs, speedMBps, score);
     }
 
     private sealed record Target(ProfileItem Profile, List<JsonObject> Outbounds, int Port = 0)
@@ -230,8 +226,18 @@ public static class XvpnTestAndScoreService
         return match.Success && int.TryParse(match.Groups[1].Value, out var port) ? port : null;
     }
 
-    private static async Task<(Process? Process, List<Target> Targets)> StartBatchAsync(
-        string xrayExe, IReadOnlyList<ProfileItem> profiles, Config config,
+    private sealed class ProcessTestSession(Process proc) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            try { StopAndKillProcess(proc); }
+            finally { proc.Dispose(); }
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private static async Task<(IAsyncDisposable? Session, List<Target> Targets)> StartBatchAsync(
+        IXrayBatchTestRunner? runner, string xrayExe, IReadOnlyList<ProfileItem> profiles, Config config,
         Action<ProfileItem, string> onSkipped, CancellationToken ct)
     {
         void Skip(ProfileItem profile, string reason) => onSkipped(profile, "xvpn:" + reason);
@@ -266,10 +272,15 @@ public static class XvpnTestAndScoreService
             pending = indices.Select(i => targets[i]).ToList();
             if (pending.Count == 0) break;
 
-            Process process;
+            IAsyncDisposable? session;
             try
             {
-                process = await StartXrayStdinAsync(xrayExe, json, pending.Select(t => t.Port).ToList(), ct).ConfigureAwait(false);
+                var expectedPorts = pending.Select(t => t.Port).ToList();
+                session = runner != null
+                    ? await runner.StartAsync(json, expectedPorts, ct).ConfigureAwait(false)
+                    : new ProcessTestSession(await StartXrayStdinAsync(xrayExe, json, expectedPorts, ct).ConfigureAwait(false));
+                if (session == null)
+                    throw new InvalidOperationException("Xray test runner returned no active session.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -286,7 +297,7 @@ public static class XvpnTestAndScoreService
                 }
                 if (IsConfigRejection(ex))
                 {
-                    var invalid = await FindInvalidTargetsAsync(xrayExe, pending, ct).ConfigureAwait(false);
+                    var invalid = await FindInvalidTargetsAsync(runner, xrayExe, pending, ct).ConfigureAwait(false);
                     if (invalid.Count > 0)
                     {
                         foreach (var target in invalid) Skip(target.Profile, "unsupported");
@@ -301,17 +312,19 @@ public static class XvpnTestAndScoreService
                 continue;
             }
 
-            return (process, pending);
+            return (session, pending);
         }
         return (null, []);
     }
 
     private static bool IsConfigRejection(Exception ex) => ex is InvalidOperationException &&
-        ex.Message.Contains("failed to load config files", StringComparison.OrdinalIgnoreCase);
+        (ex.Message.Contains("failed to load config files", StringComparison.OrdinalIgnoreCase)
+         || ex.Message.Contains("config error", StringComparison.OrdinalIgnoreCase)
+         || ex.Message.Contains("failed to build outbound", StringComparison.OrdinalIgnoreCase));
 
     // Decode errors may occur before Xray reads the tag. Validate halves offline and only
     // skip profiles that fail alone. A broken executable or common config must still surface.
-    private static async Task<HashSet<Target>> FindInvalidTargetsAsync(string exe, List<Target> targets, CancellationToken ct)
+    private static async Task<HashSet<Target>> FindInvalidTargetsAsync(IXrayBatchTestRunner? runner, string exe, List<Target> targets, CancellationToken ct)
     {
         var invalid = new HashSet<Target>();
 
@@ -321,7 +334,15 @@ public static class XvpnTestAndScoreService
             var json = BuildMergedTestConfig(group.Select(t => (t.Port, t.Outbounds)).ToList());
             try
             {
-                using var check = await StartXrayStdinAsync(exe, json, [], ct).ConfigureAwait(false);
+                if (runner != null)
+                {
+                    var check = await runner.StartAsync(json, [], ct).ConfigureAwait(false);
+                    if (check != null) await check.DisposeAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    using var check = await StartXrayStdinAsync(exe, json, [], ct).ConfigureAwait(false);
+                }
                 return true;
             }
             catch (InvalidOperationException ex) when (IsConfigRejection(ex)) { return false; }

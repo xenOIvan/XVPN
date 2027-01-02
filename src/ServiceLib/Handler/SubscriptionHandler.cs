@@ -15,7 +15,9 @@ public static class SubscriptionHandler
         bool blProxy,
         Func<bool, string, Task> updateFunc,
         CancellationToken cancellationToken = default,
-        Action<int, string?, string, Exception?>? onFailure = null)
+        Action<int, string?, string, Exception?>? onFailure = null,
+        Action<int, int>? onProgress = null,
+        TimeSpan? downloadTimeout = null)
     {
         await updateFunc?.Invoke(false, ResUI.MsgUpdateSubscriptionStart);
         var subItem = await AppManager.Instance.SubItems();
@@ -35,6 +37,7 @@ public static class SubscriptionHandler
         var attempted = 0;
         var successCount = 0;
         var failedCount = 0;
+        var total = onProgress != null ? subItem.Count(item => item.Enabled != false && IsValidSubscription(item, subId)) : 0;
         foreach (var item in subItem)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -53,6 +56,7 @@ public static class SubscriptionHandler
                 }
 
                 attempted++;
+                onProgress?.Invoke(attempted, total);
                 // Create download handler
                 var downloadHandle = CreateDownloadHandler(item, hashCode, updateFunc);
                 Exception? downloadError = null;
@@ -60,7 +64,18 @@ public static class SubscriptionHandler
                 await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartGettingSubscriptions}");
 
                 // Get all subscription content (main subscription + additional subscriptions)
-                var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle, cancellationToken);
+                using var downloadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                if (downloadTimeout is { } timeout) downloadCts.CancelAfter(timeout);
+                string result;
+                try
+                {
+                    result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle, downloadCts.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && downloadCts.IsCancellationRequested)
+                {
+                    result = string.Empty;
+                    downloadError = new TimeoutException();
+                }
 
                 // Process download result
                 if (await ProcessDownloadResult(config, item.Id, result, hashCode, updateFunc, cancellationToken))

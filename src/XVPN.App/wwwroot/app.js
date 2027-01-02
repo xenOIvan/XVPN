@@ -3,9 +3,11 @@
 
   const linux = window.xvpnLinux;
   const mac = Boolean(window.xvpnMac);
+  const android = Boolean(window.xvpnAndroid);
   const unix = linux || mac;
   const shortcut = mac ? "⌘" : "Ctrl+";
-  const systemProxy = !linux || linux.systemProxy;
+  const systemProxy = !android && (!linux || linux.systemProxy);
+  if (android) document.documentElement.classList.add("android");
   const MAX_ERRORS = 50;
   const KNOWN_FLAGS = new Set([
     "DE", "NL", "CH", "SE", "FI", "AT", "FR", "TR",
@@ -47,6 +49,7 @@
     serverMap: new Map(),
     overrides: Object.create(null),
     traffic: [],
+    notices: [],
 
     /* Local UI state */
     srvQuery: "",
@@ -65,9 +68,11 @@
     openLogIds: Object.create(null),
     toast: "",
     toastLevel: "ok",
+    toastLogId: "",
     toastTimer: null,
     subSelectSig: "",
     nextTest: 0, proxyKiB: 0, directKiB: 0,
+    mobile: { meteredLatencyOnly: true, bypassCount: 0, batteryUnrestricted: false, isMetered: false },
     metricRafId: 0
   };
 
@@ -471,8 +476,12 @@
 
   function classifyCategory(ev) {
     const c = String(ev.category || "").trim().toLowerCase();
-    if (c === "diagnostic") return { cat: 4, label: "Xray", cls: "info" };
+    if (c === "diagnostic") return /\[Warning\]/i.test(ev.rawLine)
+      ? { cat: 3, label: "Warning", cls: "warn" }
+      : { cat: 4, label: "Xray", cls: "info" };
+    if (c === "notice") return { cat: 4, label: "App", cls: "info" };
     if (c === "error") return { cat: 3, label: "Error", cls: "bad" };
+    if (c === "warning") return { cat: 3, label: "Warning", cls: "warn" };
     if (c === "vpn" || c === "proxy" || c === "0") return { cat: 0, label: "VPN", cls: "ok" };
     if (c === "direct" || c === "bypass" || c === "1") return { cat: 1, label: "Direct", cls: "warn" };
     if (c === "block" || c === "blocked" || c === "reject" || c === "blackhole" || c === "2") return { cat: 2, label: "Block", cls: "bad" };
@@ -562,22 +571,24 @@
 
   function renderToastHtml() {
     if (!state.toast) return "";
+    const issue = ["error", "warn"].includes(toastLevelClass(state.toastLevel));
     return '<div class="toast ' + toastLevelClass(state.toastLevel) + '" role="status">' +
       '<span class="trunc">' + esc(state.toast) + '</span>' +
-      (state.toastLevel === "error" || state.toast.startsWith("Partial refresh") ? '<button type="button" class="view-error" data-action="view-error">View error</button>' : "") +
+      (issue || state.toast.startsWith("Partial refresh") ? '<button type="button" class="view-error" data-action="view-error" data-log-target="' +
+        esc(state.toastLogId) + '">Details</button>' : "") +
       '<button type="button" class="toast-close" data-action="close-toast" aria-label="Dismiss">×</button>' +
     '</div>';
   }
 
   function renderBannersHtml() {
     let html = "";
-    if (state.legacyDetected && !state.connected && !state.cleanupPending) {
+    if (!android && state.legacyDetected && !state.connected && !state.cleanupPending) {
       html += '<div class="banner warn" role="alert">' +
         '<span class="grow trunc">Exit v2rayN or free port :' + esc(state.localPort) + '</span>' +
         '<button type="button" class="banner-btn" data-action="take-over-legacy">Retry connection</button>' +
       '</div>';
     }
-    if (!unix && (state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
+    if (!unix && !android && (state.needsAdminPrompt || state.tunEnabled) && !state.isAdmin) {
       html += '<div class="banner info" role="alert">' +
         '<span class="grow trunc">Admin required for TUN</span>' +
         '<button type="button" class="banner-btn" data-action="restart-as-admin">Restart as Admin</button>' +
@@ -692,8 +703,9 @@
     let cBlk = 0;
     let cErr = 0;
     let diagnostics = 0;
-    for (let i = 0; i < state.traffic.length; i++) {
-      const c = classifyCategory(state.traffic[i]).cat;
+    const entries = [...state.notices, ...state.traffic];
+    for (const entry of entries) {
+      const c = classifyCategory(entry).cat;
       if (c === 0) cVpn++;
       else if (c === 1) cDir++;
       else if (c === 2) cBlk++;
@@ -701,11 +713,11 @@
       else diagnostics++;
     }
     const tabs = [
-      { val: -1, lbl: "All", cnt: state.traffic.length - (state.fullLog ? 0 : diagnostics) },
+      { val: -1, lbl: "All", cnt: entries.length - (state.fullLog ? 0 : diagnostics) },
       { val: 0, lbl: "VPN", cnt: cVpn },
       { val: 1, lbl: "Direct", cnt: cDir },
       { val: 2, lbl: "Block", cnt: cBlk },
-      { val: 3, lbl: "Errors", cnt: cErr }
+      { val: 3, lbl: "Issues", cnt: cErr }
     ];
     return tabs.map(function (t) {
       return '<button type="button" class="log-tab t' + t.val + (state.logFilter === t.val ? " active" : "") +
@@ -716,30 +728,38 @@
   }
 
   function renderLogFeedHtml() {
-    const filtered = state.traffic.filter(function (ev) {
-      if (!state.fullLog && ev.category === "Diagnostic") return false;
-      return state.logFilter < 0 || classifyCategory(ev).cat === state.logFilter;
-    });
+    const now = new Date();
+    const secondsNow = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    const age = time => {
+      const [hours, minutes, seconds] = time.split(":").map(Number);
+      return (secondsNow - (hours * 3600 + minutes * 60 + seconds) + 86400) % 86400;
+    };
+    const entries = [...state.notices, ...state.traffic];
+    const filtered = entries.filter(ev => {
+      const { cat } = classifyCategory(ev);
+      return (state.fullLog || cat !== 4) && (state.logFilter < 0 || cat === state.logFilter);
+    }).sort((a, b) => age(a.time) - age(b.time));
     if (!filtered.length) {
-      if (state.logFilter === 3) return '<div class="empty">No errors recorded.</div>';
-      return '<div class="empty">' + (state.traffic.length ? "No matching traffic events." : "No traffic events yet.") + '</div>';
+      if (state.logFilter === 3) return '<div class="empty">No warnings or errors recorded.</div>';
+      return '<div class="empty">' + (entries.length ? "No matching log entries." : "No log entries yet.") + '</div>';
     }
     return filtered.map(function (ev) {
       const cat = classifyCategory(ev);
+      if (cat.cat === 3) {
+        const detail = ev.errorDetail || ev.rawLine;
+        const open = !!state.openLogIds[ev.id];
+        return '<details class="log-error ' + cat.cls + '" data-log-id="' + esc(ev.id) + '"' + (open ? " open" : "") + '>' +
+          '<summary><time class="log-time mono num">' + esc(ev.time) + '</time>' +
+            '<span class="log-main"><span class="log-host">' + esc(ev.host) + '</span>' +
+            '<span class="log-meta trunc">' + esc(detail) + '</span></span>' +
+            '<span class="badge ' + cat.cls + '">' + cat.label + '</span></summary>' +
+          '<div class="log-detail selectable">' + esc(detail) + '</div></details>';
+      }
       if (state.fullLog) {
-        const line = ev.rawLine || (ev.time + " " + ev.host + " " + ev.errorDetail);
+        const line = ev.rawLine || [ev.time, ev.host, ev.errorDetail].filter(Boolean).join(" ");
         return '<div class="full-line selectable mono ' + cat.cls + '">' +
           '<span class="badge ' + cat.cls + '">' + cat.label + '</span>' +
           '<span>' + esc(line) + '</span></div>';
-      }
-      if (cat.cat === 3) {
-        const open = state.openLogIds[ev.id] !== false;
-        return '<details class="log-error" data-log-id="' + esc(ev.id) + '"' + (open ? " open" : "") + '>' +
-          '<summary><time class="log-time mono num">' + esc(ev.time) + '</time>' +
-            '<span class="log-main"><span class="log-host">' + esc(ev.host) + '</span>' +
-            '<span class="log-meta trunc">' + esc(ev.errorDetail) + '</span></span>' +
-            '<span class="badge bad">Error</span></summary>' +
-          '<div class="log-detail selectable">' + esc(ev.errorDetail) + '</div></details>';
       }
       const isOpen = !!state.openLogIds[ev.id];
       const norm = normalizeHost(ev.host);
@@ -819,7 +839,7 @@
   }
 
   function windowControls() {
-    if (unix) return "";
+    if (unix || android) return "";
     return '<button type="button" class="icon-btn" data-action="hide-to-tray" aria-label="Minimize to tray" title="Minimize to tray">' + svgIcon(ICON_MINUS, 15) + '</button>' +
       '<button type="button" class="icon-btn" data-action="maximize"></button>' +
       '<button type="button" class="icon-btn quit-btn" data-action="quit" aria-label="Quit XVPN" title="Quit XVPN. If connected, reconnect on next launch.">' + svgIcon("M5 5l14 14M19 5L5 19", 17) + '</button>';
@@ -874,9 +894,10 @@
     if (performance.now() < holdRankingUntil) return scheduleServerListRefresh();
     const list = byId("dailyChoices");
     if (!list) return;
+    const limit = android ? 5 : 3;
     const allowed = s => (!options.maxDelay || s.delayMs <= options.maxDelay) && (!state.hideNoTls || s.encrypted);
     const fresh = workingResults().filter(allowed);
-    const previous = fresh.length >= 3 ? [] : state.servers
+    const previous = fresh.length >= limit ? [] : state.servers
       .filter(s => testable(s) && !hasCurrentResult(s) && s.delayMs > 0 && effectiveScore(s) > 0 && allowed(s))
       .sort(rankByScore);
     const eligible = fresh.concat(previous);
@@ -885,14 +906,14 @@
     if (eligible.length) {
       const pinned = (state.connected || state.connecting || state.cleanupPending) ? target : null;
       choices = pinned && !eligible.some(s => s.indexId === pinned.indexId)
-        ? [pinned, ...eligible.slice(0, 2)]
-        : eligible.slice(0, 3);
+        ? [pinned, ...eligible.slice(0, limit - 1)]
+        : eligible.slice(0, limit);
     } else {
       const fallback = state.servers.filter(s => testable(s) && s.delayMs == null
         && (!state.hideNoTls || s.encrypted));
       choices = target
-        ? [target, ...fallback.filter(s => s.indexId !== target.indexId)].slice(0, 3)
-        : fallback.slice(0, 3);
+        ? [target, ...fallback.filter(s => s.indexId !== target.indexId)].slice(0, limit)
+        : fallback.slice(0, limit);
     }
     const html = choices.map(s => {
       const current = state.connected && state.activeIndexId === s.indexId;
@@ -943,6 +964,7 @@
     refresh.dataset.action = state.jobActive ? "cancel-job" : "run-update";
     refresh.textContent = state.jobActive ? "Cancel" : "Refresh";
     refresh.title = state.jobActive ? "Cancel current test" : "Refresh subscriptions and retest servers";
+    byId("dailyAutoRefresh")?.setAttribute("aria-checked", String(options.refreshStale));
     const reload = byId("dailyReload");
     if (reload) {
       reload.dataset.action = state.jobActive ? "cancel-job" : "run-update";
@@ -963,23 +985,26 @@
   }
 
   function buildHomeShell() {
-    return '' +
+    const mobileQuick = android && godMode && !state.logWindow;
+    const powerButton = '<button type="button" class="power-btn" id="powerBtn" data-action="toggle-power" aria-label="Connect" title="Connect">' +
+      '<span id="powerSpinner" class="power-spinner" hidden aria-hidden="true"></span>' +
+      svgIcon(ICON_POWER, 24) + '<span id="dailyAction" class="daily-only">Connect</span></button>';
+    const quickControls = '<div class="daily-bar daily-only">' +
+      '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
+      '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
+        '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
+      (mobileQuick ? '' : '<button type="button" class="daily-reload" id="dailyReload" data-action="run-update" aria-label="Force refresh servers" title="Force refresh servers">' +
+        svgIcon("M20 11a8 8 0 1 0-2 6M20 5v6h-6", 14) + '</button>') +
+      '</div>';
+    const hero =
       '<div class="hero" id="heroBar">' +
         '<button type="button" class="back-btn log-back" data-action="expand-log">' + svgIcon(ICON_BACK, 14) + ' Back</button>' +
-        '<button type="button" class="power-btn" id="powerBtn" data-action="toggle-power" aria-label="Connect" title="Connect">' +
-          '<span id="powerSpinner" class="power-spinner" hidden aria-hidden="true"></span>' +
-          svgIcon(ICON_POWER, 24) + '<span id="dailyAction" class="daily-only">Connect</span>' +
-        '</button>' +
+        (mobileQuick ? '' : powerButton) +
         '<div class="hero-meta">' +
           '<div class="status-line"><span class="status-icon" aria-hidden="true">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z",21) + '<svg class="status-mark" viewBox="0 0 24 24"><path id="statusMark"/></svg></span><span id="statusText" role="status">Disconnected</span></div>' +
-          '<div class="daily-bar daily-only">' +
-            '<div id="dailyChoices" role="group" aria-label="Quick connections"></div>' +
-            '<button type="button" class="daily-auto" id="dailyAutoBest" role="switch" aria-checked="true" data-action="auto-best">' +
-              '<span class="daily-auto-track" aria-hidden="true"></span>Auto-switch</button>' +
-            '<button type="button" class="daily-reload" id="dailyReload" data-action="run-update" aria-label="Force refresh servers" title="Force refresh servers">' +
-              svgIcon("M20 11a8 8 0 1 0-2 6M20 5v6h-6", 14) + '</button>' +
-          '</div>' +
-          '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span><span id="heroPort">· Port ' + esc(state.localPort) + '</span></div>' +
+          (mobileQuick ? '' : quickControls) +
+          '<div class="hero-sub"><span id="activeName" class="trunc"></span><span id="dailyDelay" class="daily-only"></span><span id="clock" class="mono num">Tunnel stopped</span>' + (android ? '' : '<span id="heroPort">· Port ' + esc(state.localPort) + '</span>') + '</div>' +
+          (mobileQuick ? quickControls : '') +
           '<div class="speed-pair num">' +
             '<span class="dl" id="downSpeed">↓ 0.0 MB/s</span>' +
             '<span class="ul" id="upSpeed">↑ 0.0 MB/s</span>' +
@@ -989,8 +1014,10 @@
           '<button type="button" class="icon-btn" data-action="open-settings" aria-label="Settings" title="Settings">' + svgIcon(ICON_GEAR, 16) + '</button>' +
           '<span id="windowActions">' + windowControls() + '</span>' +
         '</div>' +
-      '</div>' +
+        (mobileQuick ? powerButton : '') +
+      '</div>';
 
+    return (mobileQuick ? '' : hero) +
       '<div class="view-bar">' +
         '<span class="daily-only daily-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",20) + 'XVPN</span>' +
         '<div class="view-modes" role="group" aria-label="Interface mode"><button data-mode="god" data-action="mode">Quick</button><button data-mode="simple" data-action="mode">Simple</button><button data-mode="advanced" data-action="mode">Advanced</button></div>' +
@@ -999,8 +1026,15 @@
       '<div id="bannerHost" class="banner-host"></div>' +
       '<div id="toastHost" class="toast-host"></div>' +
       dailyChartHtml() +
-      '<div class="ranking-line"><span id="rankingAge"></span><button id="dailyRefresh" data-action="run-update">Refresh</button></div>' +
+      '<div class="ranking-line"><span id="rankingAge"></span><span class="ranking-actions">' +
+        '<button id="dailyRefresh" data-action="run-update">Refresh</button>' +
+        (android ? '<button type="button" class="daily-log" data-action="expand-log">Log</button>' +
+          '<button type="button" id="dailyAutoRefresh" class="daily-auto" role="switch" aria-checked="' + options.refreshStale +
+          '" data-action="auto-refresh" title="Refresh saved rankings when connected and results are stale">' +
+          '<span class="daily-auto-track" aria-hidden="true"></span>Auto-refresh</button>' : '') +
+      '</span></div>' +
 
+      (android ? '' :
       '<div class="pad-block">' +
         '<div class="switch-row">' +
           (mac ? '<button type="button" class="sw" data-action="proxy-help"><span class="sw-text"><b>Local SOCKS5</b><small class="mono selectable" id="linuxEndpoint"></small></span></button>' :
@@ -1012,7 +1046,7 @@
             '<span class="sw-text"><b>System Proxy</b><small class="mono" id="proxyPortLabel">:' + esc(state.localPort) + '</small></span><span class="sw-track"></span>' +
           '</button>') +
         '</div>' +
-      '</div>' +
+      '</div>') +
 
       '<div class="pad-block">' +
         '<div class="server-actions">' +
@@ -1054,7 +1088,8 @@
       '</div>' +
       '<div class="log-feed" id="logFeed"></div>' +
 
-      '<div class="app-footer" id="appFooter"></div>';
+      '<div class="app-footer" id="appFooter"></div>' +
+      (mobileQuick ? hero : '');
   }
 
   // Settings — appearance, routing and security
@@ -1120,6 +1155,24 @@
           toggleField("fullLog","Full log",state.fullLog,"Include diagnostics and raw traffic lines.") +
           selectField("activityLimit","History limit",null,"Recent entries per log type."));
       case "network":
+        if (android) {
+          const mob = state.mobile || {};
+          return settingCard("Mobile &amp; Galaxy S24",
+            '<div class="status-row"><span>Per-app bypass</span><span class="mobile-row-end"><span id="bypassCountCell" class="num muted">' + esc((mob.bypassCount || 0) + ' apps bypassed') + '</span> <button type="button" class="status-inline-btn" data-action="open-app-bypass">Choose apps</button></span></div>' +
+            toggleField("meteredLatencyOnly", "Latency-only on mobile data", mob.meteredLatencyOnly !== false, "Skip 6 MB speed downloads on 5G/LTE while keeping full speed tests on Wi-Fi.") +
+            '<div class="status-row"><span>Battery optimization</span><span id="batteryModeCell">' +
+              (mob.batteryUnrestricted ? '<span class="status-ok">Unrestricted</span>' : '<span class="status-warn">Restricted</span> <button type="button" class="status-inline-btn" data-action="request-battery">Allow background</button>') +
+            '</span></div>' +
+            '<div class="preference-actions mobile-shortcuts">' +
+              '<button type="button" class="btn-sec" data-action="request-add-tile">Add Top-Bar Tile</button>' +
+              '<button type="button" class="btn-sec" data-action="request-pin-widget">Pin Home Widget</button>' +
+            '</div>') +
+            settingCard("Server visibility",
+            toggleField("hideNoTls","Hide unencrypted servers",state.hideNoTls,"Filters the list only. " + getNoTlsCount() + " profiles without encryption.")) +
+            settingCard("Runtime",
+            '<div class="status-row"><span>Network</span><span id="networkMeteredCell">' + (mob.isMetered ? 'Mobile / Metered' : 'Unmetered / Wi-Fi') + '</span></div>' +
+            '<div class="status-row"><span>Blocked requests</span><span id="blockedEgressCount" class="num">0</span></div>');
+        }
         return settingCard("Traffic capture",
           (mac ? '<p class="settings-note">Use SOCKS5 in individual apps or enable System Proxy for apps that follow macOS settings.</p>' : toggleField("tunEnabled","Tunnel Entire System",state.tunEnabled,linux ?
             "Route system traffic through XVPN. Authorize the network helper when connecting." :
@@ -1160,17 +1213,21 @@
       case "sources":
         return settingCard("Import",
           '<button class="btn-primary" data-action="add-links">Add subscription or connection</button>' +
-          toggleField("pasteImport","Quick paste",options.pasteImport,"Press " + shortcut + "V outside text fields to add links and refresh.") +
+          (android ? '<div class="preference-actions mobile-import-actions">' +
+            '<button type="button" class="btn-sec" data-action="import-v2rayng-zip">Import v2rayNG backup (.zip)</button>' +
+            '<button type="button" class="btn-sec" data-action="paste-clipboard">Paste from clipboard</button>' +
+            '<button type="button" class="btn-sec" data-action="import-qr-image">Import QR image</button>' +
+          '</div>' : toggleField("pasteImport","Quick paste",options.pasteImport,"Press " + shortcut + "V outside text fields to add links and refresh.")) +
           '<p class="settings-note">Subscriptions refresh as soon as you add them. Only use links from providers you trust.</p><div id="sourceStatus" class="source-status" role="status"></div>') +
           settingCard("Subscriptions · " + state.subscriptions.length, sourceList()) +
           settingCard("Manual connections",'<p class="settings-note">' +
-          state.servers.filter(s => !s.subId).length + ' added directly. Select a server on Home and press Delete to remove it.</p>');
+          state.servers.filter(s => !s.subId).length + (android ? ' added directly.' : ' added directly. Select a server on Home and press Delete to remove it.') + '</p>');
       case "about":
         return '<section class="set-card about-card">' +
           '<div class="about-brand">' + svgIcon("M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M9 8l6 6M15 8l-6 6",44) +
           '<div><h2>XVPN <span id="aboutVersion" class="num">' + esc(state.version) + '</span></h2>' +
           '<p>Created by <strong>Mohammad Kani</strong></p></div></div>' +
-          '<p>A ' + (mac ? "macOS" : linux ? "Linux" : "Windows") + ' client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
+          '<p>A ' + (android ? "Android" : mac ? "macOS" : linux ? "Linux" : "Windows") + ' client for managing VPN connections. Compare servers, choose how apps connect and track live traffic.</p>' +
           '<a class="about-project" href="https://github.com/xenOIvan/XVPN" target="_blank" rel="noopener noreferrer">' +
           '<span>View project on GitHub<small class="selectable">github.com/xenOIvan/XVPN</small></span>' +
           svgIcon("M14 4h6v6M20 4 9 15M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",18) + '</a>' +
@@ -1178,11 +1235,11 @@
           '</section>';
       case "backup":
         return settingCard("Save configuration",
-          '<p class="settings-note">Save settings, subscriptions, server profiles, favorites, routing rules and window layout together.</p>' +
-          '<p class="privacy-note">Windows protects the .xvpn file for your account on this PC. Keep it private.</p>' +
+          '<p class="settings-note">Save settings, subscriptions, server profiles, favorites and routing rules together.</p>' +
+          '<p class="privacy-note">' + (android ? 'Backups contain server credentials. Keep exported files private.' : 'Windows protects the .xvpn file for your account on this PC. Keep it private.') + '</p>' +
           '<button class="btn-primary" data-action="save-config">Save configuration…</button>') +
           settingCard("Restore configuration",
-          '<p class="settings-note">Review the contents before replacing your setup. After confirmation XVPN closes. Open it again to apply the backup.</p>' +
+          '<p class="settings-note">' + (android ? 'Pick an XVPN backup file to restore your setup, or import a v2rayNG .zip backup from Settings → Sources.' : 'Review the contents before replacing your setup. After confirmation XVPN closes. Open it again to apply the backup.') + '</p>' +
           '<button class="btn-sec" data-action="load-config">Load configuration…</button>' +
           '<div id="backupStatus" role="status"></div>');
     }
@@ -1271,6 +1328,9 @@
       return post({cmd:"setLocalPort",port:Number(value)});
     } else if (key === "hideNoTls") {
       return post({cmd:"setHideNoTls",hide:value});
+    } else if (key === "meteredLatencyOnly") {
+      state.mobile = Object.assign({}, state.mobile, { meteredLatencyOnly: value });
+      return post({cmd:"setMeteredLatencyOnly",enabled:value});
     } else if (key === "tunEnabled" || key === "sysProxyEnabled") {
       if (!unix && key==="tunEnabled" && value && !state.isAdmin) {
         input.checked = false;
@@ -1291,6 +1351,22 @@
   }
 
   function syncNetwork(busy) {
+    if (android) {
+      const hideField = document.querySelector('[data-setting="hideNoTls"]');
+      if (hideField) hideField.checked = state.hideNoTls;
+      const m = state.mobile || {};
+      const mField = document.querySelector('[data-setting="meteredLatencyOnly"]');
+      if (mField) mField.checked = m.meteredLatencyOnly !== false;
+      const bCount = byId("bypassCountCell");
+      if (bCount) bCount.textContent = (m.bypassCount || 0) + " apps bypassed";
+      const bat = byId("batteryModeCell");
+      if (bat) bat.innerHTML = m.batteryUnrestricted
+        ? '<span class="status-ok">Unrestricted</span>'
+        : '<span class="status-warn">Restricted</span> <button type="button" class="status-inline-btn" data-action="request-battery">Allow background</button>';
+      const net = byId("networkMeteredCell");
+      if (net) net.textContent = m.isMetered ? "Mobile / Metered" : "Unmetered / Wi-Fi";
+      return;
+    }
     for (const key of ["tunEnabled","sysProxyEnabled","hideNoTls"])
     {
       const field = document.querySelector('[data-setting="'+key+'"]');
@@ -1333,11 +1409,16 @@
     }
   }
 
+  function reportSourceWarning(message) {
+    if (byId("pasteDialog").open) {
+      byId("pasteError").textContent = message;
+      recordNotice(message, "warn");
+    } else showToast(message, "warn");
+  }
+
   function sourceCommand(message) {
     if (sourceBusy || state.jobActive || state.connecting || state.cleanupPending) {
-      const reason = "Wait for the current operation to finish and try again.";
-      if (byId("pasteDialog").open) byId("pasteError").textContent = reason;
-      else showToast(reason,"warn");
+      reportSourceWarning("Wait for the current operation to finish and try again.");
       return;
     }
     if (message.cmd==="importLinks") {
@@ -1352,9 +1433,7 @@
 
   function importLinks(text) {
     if (!text.trim() || text.length > 1024*1024 || text.includes("\0")) {
-      const error = "Paste subscription or server links, up to 1 MB.";
-      if (byId("pasteDialog").open) byId("pasteError").textContent = error;
-      else showToast(error,"warn");
+      reportSourceWarning("Paste subscription or server links, up to 1 MB.");
       return;
     }
     sourceCommand({cmd:"importLinks",text});
@@ -1472,6 +1551,13 @@
           break;
         case "save-config": saveDisplay(); post({cmd:"saveConfig"}); break;
         case "load-config": post({cmd:"loadConfig"}); break;
+        case "import-v2rayng-zip": post({cmd:"importV2rayNgZip"}); break;
+        case "paste-clipboard": post({cmd:"pasteClipboard"}); break;
+        case "import-qr-image": post({cmd:"importQrImage"}); break;
+        case "open-app-bypass": post({cmd:"openAppBypass"}); break;
+        case "request-battery": post({cmd:"requestBattery"}); break;
+        case "request-add-tile": post({cmd:"requestAddTile"}); break;
+        case "request-pin-widget": post({cmd:"requestPinWidget"}); break;
         case "add-links": dialog.showModal(); break;
         case "cancel-paste": dialog.close(); break;
         case "rename-source": case "refresh-source": case "remove-source":
@@ -1537,11 +1623,13 @@
 
   function toggleLogWindow() {
     state.logWindow = !state.logWindow;
-    syncWindowStateClasses();
+    if (android && godMode) mountView();
+    else syncWindowStateClasses();
     const app = document.getElementById("app");
     app.scrollTop = 0;
     updateTrafficUI(true,false);
-    app.querySelector(state.logWindow ? ".log-back" : ".expand-log").focus({preventScroll:true});
+    app.querySelector(state.logWindow ? ".log-back" : android && godMode ? ".daily-log" : ".expand-log")
+      ?.focus({preventScroll:true});
   }
 
   function syncWindowStateClasses() {
@@ -1613,7 +1701,8 @@
 
   function showToast(message, level) {
     state.toast = String(message || "");
-    state.toastLevel = level || "ok";
+    state.toastLevel = toastLevelClass(level);
+    state.toastLogId = recordNotice(state.toast, state.toastLevel);
     if (state.toastTimer) clearTimeout(state.toastTimer);
     updateToast();
     if (!state.toast) return;
@@ -1623,6 +1712,21 @@
       state.toastTimer = null;
       updateToast();
     }, dur);
+  }
+
+  let noticeSequence = 0;
+  function recordNotice(message, level) {
+    if (!message) return "";
+    const time = new Date().toTimeString().slice(0, 8);
+    const category = level === "error" ? "Error" : level === "warn" ? "Warning" : "Notice";
+    const existing = state.traffic.find(ev => ev.category === "Error" && ev.time === time &&
+      (ev.errorDetail === message || ev.errorDetail.startsWith(message + "\n")));
+    if (existing) return existing.id;
+    const id = "notice-" + ++noticeSequence;
+    state.notices.unshift({ id, time, category, host: "XVPN", errorDetail: message });
+    if (state.notices.length > 100) delete state.openLogIds[state.notices.pop().id];
+    if (state.view === "home" && (!godMode && !simple || state.logWindow)) updateTrafficUI(false, true);
+    return id;
   }
 
   function updateSwitches() {
@@ -1975,6 +2079,7 @@
   }
 
   function applyJobProgress(m) {
+    const previousLabel = state.jobLabel;
     const changing = m.active !== undefined && !!m.active !== state.jobActive;
     if (changing && m.active) {
       state.reportOpen = false;
@@ -1983,6 +2088,8 @@
     if (m.active !== undefined) state.jobActive = !!m.active;
     if (changing) syncPreferenceControls();
     if (m.label !== undefined) state.jobLabel = String(m.label || "");
+    if (state.jobActive && state.jobLabel !== previousLabel && !/^(Latency|Speed) \d/.test(state.jobLabel))
+      recordNotice(state.jobLabel, "info");
     if (m.percent !== undefined) state.jobPercent = Math.max(0, Math.min(100, toFiniteNum(m.percent, 0)));
     if (m.report !== undefined) state.lastReport = String(m.report || "");
     if (state.view === "home") {
@@ -2024,8 +2131,9 @@
     state.traffic.unshift(ev);
     trimFeed();
     scheduleMonitor();
-    if (ev.category === "Diagnostic" && !state.fullLog) return;
-    if (state.logFilter === 3 && ev.category !== "Error") {
+    const category = classifyCategory(ev).cat;
+    if (category === 4 && !state.fullLog) return;
+    if (state.logFilter === 3 && category !== 3) {
       updateTrafficCounts();
       return;
     }
@@ -2075,8 +2183,33 @@
       case "toast":
         showToast(msg.message, msg.level);
         break;
+      case "mobileState":
+        if (msg.data && typeof msg.data === "object") {
+          state.mobile = Object.assign({}, state.mobile, msg.data);
+          if (state.view === "settings" && settingsTab === "network") syncNetwork(state.jobActive || state.connecting || state.cleanupPending || sourceBusy);
+        }
+        break;
     }
   }
+
+  window.xvpnHandleBack = function () {
+    const dlg = document.querySelector("dialog[open]");
+    if (dlg) { dlg.close(); return true; }
+    if (!godMode && activityOpen && state.view === "home" && !state.logWindow && frame.clientWidth <= 655) {
+      toggleActivity();
+      return true;
+    }
+    if (state.logWindow && state.view === "home") {
+      toggleLogWindow();
+      return true;
+    }
+    if (state.view === "settings") {
+      state.view = "home";
+      mountView();
+      return true;
+    }
+    return false;
+  };
 
   /* ─── Event Delegation ─── */
   function bindAppListeners() {
@@ -2187,6 +2320,12 @@
         case "auto-best":
           post({cmd:"setAutoBest",enabled:!state.autoBestEnabled});
           break;
+        case "auto-refresh":
+          options.refreshStale = !options.refreshStale;
+          saveDisplay();
+          updateDailySummary();
+          refreshStaleRanking();
+          break;
         case "run-update":
           refreshedThisLaunch = true;
           state.sortBy = "score";
@@ -2199,6 +2338,10 @@
           post({ cmd: "cancelJob" });
           break;
         case "select-srv":
+          if (android && state.selectedId === btn.dataset.id) {
+            post({ cmd: "selectServer", indexId: btn.dataset.id });
+            break;
+          }
           state.selectedId = btn.dataset.id;
           for (const row of app.querySelectorAll(".srv-row")) {
             const selected = row.dataset.srvId === state.selectedId;
@@ -2248,18 +2391,21 @@
           app.querySelector(state.reportOpen ? ".test-report" : "[data-action=report-details]")?.focus({preventScroll:true});
           break;
         case "view-error": {
-          const latest = state.traffic.find(function (item) { return item.category === "Error"; });
-          if (latest) state.openLogIds[latest.id] = true;
+          const entries = [...state.notices, ...state.traffic];
+          const target = entries.find(item => item.id === btn.dataset.logTarget) ||
+            entries.find(item => classifyCategory(item).cat === 3);
+          if (target) state.openLogIds[target.id] = true;
           state.toast = "";
-          if ((godMode || simple) && !state.logWindow) toggleLogWindow();
-          state.logFilter = 3;
-          if (state.view !== "home") {
-            state.view = "home";
-            mountView();
+          state.view = "home";
+          state.logWindow = true;
+          state.logFilter = target && classifyCategory(target).cat !== 3 ? -1 : 3;
+          if (target && classifyCategory(target).cat === 4) state.fullLog = true;
+          mountView();
+          if (target) {
+            const row = byId("logFeed")?.querySelector('[data-log-id="' + CSS.escape(target.id) + '"]');
+            row?.scrollIntoView({block:"nearest"});
+            row?.querySelector("summary")?.focus({preventScroll:true});
           }
-          updateToast();
-          updateTrafficUI(true, false);
-          document.querySelector(".log-error summary")?.focus({ preventScroll: true });
           break;
         }
         case "toggle-full-log":
@@ -2278,6 +2424,7 @@
           break;
         case "clear-traffic":
           state.traffic = [];
+          state.notices = [];
           frozen = null;
           renderMonitor();
           state.openLogIds = Object.create(null);

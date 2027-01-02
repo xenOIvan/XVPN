@@ -228,8 +228,10 @@ public sealed class SubscriptionAndLifecycleRegressionTests(IsolatedDbFixture fi
         Assert.False(XvpnController.IsLoopbackOrWildcardListenerAddress(IPAddress.Parse("10.0.0.5")));
     }
 
-    [Fact]
-    public async Task PartialRefresh_PreservesCachedSubscriptionAndReportsFailure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PartialRefresh_PreservesCachedSubscriptionAndReportsFailure(bool timeout)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -254,9 +256,14 @@ public sealed class SubscriptionAndLifecycleRegressionTests(IsolatedDbFixture fi
                     using var reader = new StreamReader(request.GetStream());
                     var first = await reader.ReadLineAsync(cts.Token);
                     while (await reader.ReadLineAsync(cts.Token) is { Length: > 0 }) { }
-                    var body = first!.Contains("/primary") ? "socks://127.0.0.1:3210#new" : " ";
-                    var response = $"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}";
+                    var primary = first!.Contains("/primary");
                     requestCount++;
+                    if (!primary && timeout)
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cts.Token);
+                    }
+                    var body = primary ? "socks://127.0.0.1:3210#new" : " ";
+                    var response = $"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}";
                     await request.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(response), cts.Token);
                 }
             }
@@ -265,9 +272,18 @@ public sealed class SubscriptionAndLifecycleRegressionTests(IsolatedDbFixture fi
         try
         {
             var failures = 0;
+            var progress = new List<(int Current, int Total)>();
             var summary = await SubscriptionHandler.UpdateProcessWithSummaryAsync(fixture.TestConfig, id, false,
-                (_, _) => Task.CompletedTask, cts.Token, (_, name, _, _) => { Assert.Equal("Loopback", name); failures++; });
+                (_, _) => Task.CompletedTask, cts.Token, (_, name, _, error) =>
+                {
+                    Assert.Equal("Loopback", name);
+                    if (timeout) Assert.IsType<TimeoutException>(error);
+                    failures++;
+                },
+                (current, total) => progress.Add((current, total)),
+                downloadTimeout: timeout ? TimeSpan.FromSeconds(2) : null);
             Assert.Equal((1, 0, 1), summary);
+            Assert.Equal((1, 1), Assert.Single(progress));
             Assert.Equal(1, failures);
             Assert.True(requestCount >= 2);
             var remaining = await SQLiteHelper.Instance.TableAsync<ProfileItem>().Where(x => x.Subid == id).ToListAsync();

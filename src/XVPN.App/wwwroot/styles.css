@@ -762,6 +762,8 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 .log-tab.t3 .tab-cnt{display:inline}
 .log-error{background:color-mix(in srgb,var(--c-bad) 5%,var(--c-card))}
 .log-error .log-host{color:var(--c-bad)}
+.log-error.warn{background:color-mix(in srgb,var(--c-warn) 7%,var(--c-card))}
+.log-error.warn .log-host{color:var(--c-warn)}
 .log-error[open] .log-meta{display:none}
 .log-error .log-detail{
   overflow-wrap:anywhere;
@@ -1665,3 +1667,115 @@ select.inp option{background:var(--c-pop);color:var(--c-fg)}
 }
 
 .tun-install{display:block;overflow-wrap:anywhere;line-height:1.6;padding:8px 12px;background:rgba(0,0,0,.2);border-radius:8px;user-select:text;-webkit-user-select:text}
+
+/* Android / Galaxy S24 touch adaptations */
+html.android{--safe-top:0px;--safe-bottom:0px;-webkit-tap-highlight-color:transparent}
+html.android body{overscroll-behavior:none}
+html.android #stage{height:100%;padding:0}
+html.android .app-window{border:0;border-radius:0;-webkit-overflow-scrolling:touch}
+html.android .hero{padding-top:max(14px,var(--safe-top))}
+html.android .app-footer{padding-bottom:max(8px,var(--safe-bottom))}
+html.android .settings-head{padding-top:max(10px,var(--safe-top))}
+html.android .settings-body{padding-bottom:max(16px,var(--safe-bottom));-webkit-overflow-scrolling:touch}
+html.android .preference-tabs{flex-wrap:wrap;gap:6px;overflow-x:auto}
+html.android .preference-tabs button{min-height:38px;padding:6px 10px}
+html.android .btn-primary,html.android .btn-sec,html.android .add-links,html.android .route-item{min-height:42px}
+html.android .mobile-import-actions,html.android .mobile-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+html.android .mobile-import-actions button,html.android .mobile-shortcuts button{flex:1 1 140px}
+html.android .mobile-row-end{display:inline-flex;align-items:center;gap:8px}
+html.android .srv-row.selected-srv .quick-connect{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px;border-radius:8px;background:var(--c-ok);color:var(--c-ok-fg);font-weight:700;font-size:12px;margin-right:4px}
+html.android .srv-list{-webkit-overflow-scrolling:touch}
+html.android .srv-pick{min-height:48px}
+html.android .star-btn{min-width:34px;min-height:34px}
+html.android .daily-choice{width:34px;height:28px}
+html.android .daily-auto{min-height:32px}
+html.android .daily-reload{width:32px;height:32px}
+html.android #dailyRefresh{min-height:36px;padding:6px 10px}
+html.android .power-btn{touch-action:manipulation}
+
+/* Quick mode on Android */
+html.android .app-window.god{--quick-gutter:clamp(12px,4cqw,22px)}
+html.android .god .view-bar{padding:6px var(--quick-gutter)}
+html.android .god .view-modes button,
+html.android .god .hero-actions .icon-btn{min-width:48px;min-height:48px}
+html.android .god .hero-actions .icon-btn{width:48px}
+html.android .god .daily-traffic{
+  width:calc(100% - 2 * var(--quick-gutter));
+  flex:1 0 auto;
+  min-height:156px;
+  max-height:420px;
+  gap:8px;
+  margin-block:10px 0;
+  padding:12px;
+  background:var(--c-code);
+  border:1px solid var(--c-bd);
+  border-radius:var(--r);
+}
+html.android .god #dailyChart{flex-basis:64px}
+html.android .god .ranking-line{
+  width:calc(100% - 2 * var(--quick-gutter));
+  min-height:48px;
+  padding:0;
+}
+html.android .god #dailyRefresh{min-width:48px;min-height:48px}
+html.android .god .ranking-actions{display:flex;flex:none;gap:4px}
+html.android .god #rankingAge{min-width:0;line-height:1.25}
+html.android .god #dailyAutoRefresh{min-height:48px;padding-inline:4px;white-space:nowrap}
+html.android .god .daily-log{min-width:48px;min-height:48px;color:var(--c-info);font-weight:600}
+html.android .god .hero{
+  order:4;
+  flex:none;
+  flex-direction:column;
+  align-items:stretch;
+  min-height:0;
+  gap:10px;
+  margin-top:auto;
+  padding:12px var(--quick-gutter) max(12px,var(--safe-bottom));
+  border-top:1px solid var(--c-bd);
+  border-radius:18px 18px 0 0;
+  background:var(--c-pop);
+}
+html.android .god .hero-meta{max-width:none}
+html.android .god .hero .status-line{font-size:clamp(18px,1.55rem,23px)}
+html.android .god .hero-sub{font-size:clamp(13px,1.15rem,17px)}
+html.android .god #activeName{display:block;flex:1;min-width:0;color:var(--c-fg)}
+html.android .god #dailyDelay:not(:empty){display:inline}
+html.android .god #clock{flex-basis:auto}
+html.android .god.off:not(.connecting,.cleanup) #clock,
+html.android .god .daily-reload,
+html.android .god .app-footer{display:none}
+html.android .god .daily-bar{gap:6px;margin-top:6px}
+html.android .god #dailyChoices:not(:empty){
+  display:grid;
+  grid-auto-columns:minmax(48px,1fr);
+  grid-auto-flow:column;
+  flex-basis:100%;
+}
+html.android .god .daily-choice,
+html.android .god .daily-auto{min-width:48px;min-height:48px}
+html.android .god .daily-choice{width:100%}
+html.android .god .daily-auto{padding-inline:8px}
+html.android .god #dailyChoices:not(:empty)+.daily-auto{border-left:0;border-radius:6px}
+html.android .god .hero .power-btn{
+  flex-direction:row;
+  width:100%;
+  min-height:56px;
+  height:auto;
+  aspect-ratio:auto;
+  gap:10px;
+  padding:10px 16px;
+  border-width:1px;
+  border-radius:12px;
+  box-shadow:none;
+}
+html.android .god .hero .power-btn:hover{box-shadow:none;transform:none}
+html.android .god .hero .power-btn:active{transform:scale(.99)}
+html.android .god .power-btn svg{width:22px;height:22px}
+html.android .god .power-btn .daily-only{font-size:clamp(16px,1.4rem,20px)}
+html.android .god .power-spinner{border-radius:inherit}
+html.android .log-error summary{min-height:48px}
+
+@container (max-height:520px){
+  html.android .god .daily-traffic{min-height:132px;padding:8px;gap:4px}
+  html.android .god #dailyChart{flex-basis:52px}
+}

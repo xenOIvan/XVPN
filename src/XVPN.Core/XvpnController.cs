@@ -30,12 +30,12 @@ public readonly record struct XvpnShutdownResult(
     public bool FullyQuiesced => MandatoryClean && LockAcquired && BackgroundDrained;
 }
 
-internal readonly record struct XvpnCoreStartResult(
+public readonly record struct XvpnCoreStartResult(
     bool Success,
     string Remarks,
     string ErrorMessage);
 
-internal interface IXvpnCoreSessionAdapter
+public interface IXvpnCoreSessionAdapter
 {
     bool IsSessionHealthy { get; }
     Task<XvpnCoreStartResult> StartAndVerifyCoreAsync(Config config, int localPort, CancellationToken ct);
@@ -184,7 +184,7 @@ public sealed partial class XvpnController
     {
     }
 
-    internal XvpnController(ISysProxyDriver? sysProxyDriver, IXvpnCoreSessionAdapter? coreAdapter)
+    public XvpnController(ISysProxyDriver? sysProxyDriver, IXvpnCoreSessionAdapter? coreAdapter)
     {
         _sysProxyDriver = sysProxyDriver ?? SystemSysProxyDriver.Instance;
         _coreAdapter = coreAdapter ?? DefaultCoreSessionAdapter.Instance;
@@ -242,6 +242,27 @@ public sealed partial class XvpnController
     internal void TriggerCoreExitedForTesting()
     {
         OnCoreExitedUnexpectedly();
+    }
+
+    public void NotifyCoreExitedUnexpectedly() => OnCoreExitedUnexpectedly();
+
+    public void FeedCoreOutputLine(string line)
+    {
+        if (!string.IsNullOrWhiteSpace(line))
+        {
+            _ = OnCoreOutputAsync(false, line);
+        }
+    }
+
+    public void FeedTrafficDeltaKiB(long proxyUpKiB, long proxyDownKiB, long directUpKiB, long directDownKiB)
+    {
+        _ = OnSpeedUpdatedAsync(new ServerSpeedItem
+        {
+            ProxyUp = proxyUpKiB,
+            ProxyDown = proxyDownKiB,
+            DirectUp = directUpKiB,
+            DirectDown = directDownKiB
+        });
     }
 
     public async Task InitializeAsync(bool autoConnect, string? runtimeDir = null, string? legacySourceDir = null)
@@ -1210,8 +1231,9 @@ public sealed partial class XvpnController
             await _profileWrites.WaitAsync(ct).ConfigureAwait(false);
             try
             {
+                var useProxy = requireProxy || RequiresSubscriptionProxy;
                 (attempted, succeeded, _) = await SubscriptionHandler.UpdateProcessWithSummaryAsync(
-                    _config, string.Empty, requireProxy || RequiresSubscriptionProxy, (_, _) => Task.CompletedTask, ct,
+                    _config, string.Empty, useProxy, (_, _) => Task.CompletedTask, ct,
                     (number, label, reason, error) =>
                     {
                         var detail = XvpnDiagnosticsFormatter.DescribeDownloadFailure(error);
@@ -1220,7 +1242,11 @@ public sealed partial class XvpnController
                         var summary = string.Join(" ", new[] { reason, detail, "Cached profiles kept.", name }
                             .Where(part => !string.IsNullOrWhiteSpace(part)));
                         ReportError($"Subscription #{number}", summary);
-                    }).ConfigureAwait(false);
+                    },
+                    (number, total) => UpdateJobProgress($"Downloading subscription {number}/{total}…",
+                        1 + (number - 1) * 19 / total),
+                    downloadTimeout: OperatingSystem.IsAndroid() ? TimeSpan.FromSeconds(useProxy ? 45 : 20) : null)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -1263,7 +1289,8 @@ public sealed partial class XvpnController
                 .Take(Math.Min(testBatch, 12))
                 .ToList();
 
-            if (topWorking.Count > 0)
+            var skipSpeed = XvpnTestAndScoreService.ShouldSkipSpeedTests?.Invoke() == true;
+            if (topWorking.Count > 0 && !skipSpeed)
             {
                 stage = "Speed test";
                 UpdateJobProgress("Testing top speeds...", 75);
@@ -1287,7 +1314,8 @@ public sealed partial class XvpnController
                 : $"Subs {succeeded}/{attempted} synced. ";
             var tested = profiles.Count - skipped;
             var outcome = tested > 0 ? $"{working}/{tested} tested servers responded." : "No servers tested.";
-            _lastReport = subscriptions + outcome + (skipped > 0 ? $" {skipped} skipped." : "");
+            var meteredNote = skipSpeed && topWorking.Count > 0 ? " Mobile data: latency-only ranking." : "";
+            _lastReport = subscriptions + outcome + (skipped > 0 ? $" {skipped} skipped." : "") + meteredNote;
             ct.ThrowIfCancellationRequested();
             if (!quiet || succeeded < attempted || working == 0) Toast?.Invoke(_lastReport);
             string? best = null;
@@ -1415,6 +1443,11 @@ public sealed partial class XvpnController
 
     public bool DetectLegacyV2rayN()
     {
+        if (OperatingSystem.IsAndroid())
+        {
+            return false;
+        }
+
         var procs = Process.GetProcessesByName("v2rayN");
         try
         {
@@ -1656,6 +1689,8 @@ public sealed partial class XvpnController
         else
         {
             encrypted = profile.StreamSecurity is Global.StreamSecurity or Global.StreamSecurityReality
+                || profile.ConfigType == EConfigType.VLESS && profile.GetProtocolExtra().VlessEncryption?.Trim() is { Length: > 0 } method
+                    && !string.Equals(method, "none", StringComparison.OrdinalIgnoreCase)
                 || profile.ConfigType is EConfigType.Shadowsocks or EConfigType.WireGuard or EConfigType.Hysteria2 or EConfigType.TUIC or EConfigType.MASQUE;
             protocolLabel = BuildProtocolLabel(profile);
         }
@@ -1680,9 +1715,9 @@ public sealed partial class XvpnController
         }
 
         var note = GetTestNote(ex);
-        if (delayMs > 0 && CachedSkipReason(profile, customIssue) is { } blocked)
+        if (CachedSkipReason(profile, customIssue) is { } blocked)
         {
-            delayMs = 0;
+            if (delayMs > 0) delayMs = 0;
             speedMBps = null;
             note = blocked;
         }

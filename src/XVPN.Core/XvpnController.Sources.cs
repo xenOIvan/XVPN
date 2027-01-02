@@ -128,6 +128,174 @@ public sealed partial class XvpnController
         Toast?.Invoke(string.Join(" · ", result));
     });
 
+    public Task ImportStructuredBatchAsync(
+        IReadOnlyList<SubItem> incomingSubs,
+        IReadOnlyList<(ProfileItem Profile, string? RawCustomJson)> incomingProfiles,
+        string sourceLabel = "backup") => EditSourcesAsync(async (ct, _) =>
+    {
+        static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+        var safeLabel = string.IsNullOrWhiteSpace(sourceLabel) ? "backup" : sourceLabel.Trim();
+        var sources = await AppManager.Instance.SubItems().ConfigureAwait(false) ?? [];
+        var existingProfiles = await AppManager.Instance.ProfileItems(string.Empty).ConfigureAwait(false) ?? [];
+        var urlToSubId = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var src in sources)
+        {
+            var existingUri = SubscriptionUri(src.Url);
+            if (existingUri != null)
+                urlToSubId.TryAdd(existingUri.GetLeftPart(UriPartial.Query), src.Id);
+        }
+
+        var names = sources.Select(s => s.Remarks).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sort = sources.Select(s => s.Sort).DefaultIfEmpty().Max();
+        var subIdMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var newSources = new List<SubItem>();
+        int duplicates = 0, invalid = 0;
+
+        foreach (var rawSub in incomingSubs)
+        {
+            ct.ThrowIfCancellationRequested();
+            var uri = SubscriptionUri(rawSub.Url);
+            if (uri == null || XvpnBootstrapService.IsDeniedDnsValue(uri.Host))
+            {
+                invalid++;
+                continue;
+            }
+            var normalizedUrl = uri.GetLeftPart(UriPartial.Query);
+            if (urlToSubId.TryGetValue(normalizedUrl, out var existingId))
+            {
+                if (!string.IsNullOrWhiteSpace(rawSub.Id)) subIdMap[rawSub.Id] = existingId;
+                duplicates++;
+                continue;
+            }
+
+            var newId = Utils.GetGuid(false);
+            var baseName = string.IsNullOrWhiteSpace(rawSub.Remarks) ? uri.IdnHost : rawSub.Remarks.Trim();
+            if (baseName.Length > 120) baseName = baseName[..120];
+            var label = baseName;
+            for (int suffix = 2; !names.Add(label); suffix++) label = $"{baseName} ({suffix})";
+            var sub = new SubItem
+            {
+                Id = newId,
+                Url = normalizedUrl,
+                Remarks = label,
+                Sort = ++sort,
+                Enabled = rawSub.Enabled,
+                LinksOnly = true,
+                Filter = rawSub.Filter,
+                UserAgent = rawSub.UserAgent
+            };
+            urlToSubId[normalizedUrl] = newId;
+            if (!string.IsNullOrWhiteSpace(rawSub.Id)) subIdMap[rawSub.Id] = newId;
+            newSources.Add(sub);
+        }
+
+        var newProfiles = new List<ProfileItem>();
+        var createdFiles = new List<string>();
+        var guiConfigsDir = Path.Combine(_runtimeDir, "guiConfigs");
+        try
+        {
+            foreach (var (rawProfile, rawCustomJson) in incomingProfiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (rawProfile == null)
+                {
+                    invalid++;
+                    continue;
+                }
+
+                var profile = rawProfile;
+                profile.IndexId = Utils.GetGuid(false);
+                if (!string.IsNullOrWhiteSpace(profile.Subid) && subIdMap.TryGetValue(profile.Subid, out var mappedSubId))
+                {
+                    profile.Subid = mappedSubId;
+                    profile.IsSub = true;
+                }
+                else
+                {
+                    profile.Subid = string.Empty;
+                    profile.IsSub = false;
+                }
+
+                if (profile.ConfigType == ServiceLib.Enums.EConfigType.Custom)
+                {
+                    if (string.IsNullOrWhiteSpace(rawCustomJson) || rawCustomJson.Length > 2 * 1024 * 1024
+                        || System.Text.Json.Nodes.JsonNode.Parse(rawCustomJson, null,
+                            new System.Text.Json.JsonDocumentOptions
+                            {
+                                CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+                                AllowTrailingCommas = true
+                            }) is not System.Text.Json.Nodes.JsonObject customRoot)
+                    {
+                        invalid++;
+                        continue;
+                    }
+                    CustomConfigOverlayService.ScrubDeniedDnsInXrayJson(customRoot);
+                    var scrubbed = customRoot.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                    Directory.CreateDirectory(guiConfigsDir);
+                    var fileName = $"{Guid.NewGuid():N}.json";
+                    var fullPath = Path.Combine(guiConfigsDir, fileName);
+                    await File.WriteAllTextAsync(fullPath, scrubbed, ct).ConfigureAwait(false);
+                    createdFiles.Add(fullPath);
+                    profile.Address = fileName;
+                    profile.CoreType = ServiceLib.Enums.ECoreType.Xray;
+                    if (string.IsNullOrWhiteSpace(profile.Remarks)) profile.Remarks = "Custom JSON";
+                }
+                else
+                {
+                    if (!profile.IsValid())
+                    {
+                        invalid++;
+                        continue;
+                    }
+                    if (existingProfiles.Any(p => SameConnection(p, profile)))
+                    {
+                        duplicates++;
+                        continue;
+                    }
+                    if (string.IsNullOrWhiteSpace(profile.Remarks)) profile.Remarks = profile.Address;
+                    profile.SetProtocolExtra(profile.GetProtocolExtra());
+                }
+
+                existingProfiles.Add(profile);
+                newProfiles.Add(profile);
+            }
+
+            if (newProfiles.Count + newSources.Count == 0)
+            {
+                Toast?.Invoke(duplicates > 0
+                    ? $"Nothing added from {safeLabel}. {Count(duplicates, "duplicate")} and {Count(invalid, "invalid entry")} skipped."
+                    : $"No valid entries found in {safeLabel}.");
+                return;
+            }
+
+            await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+            {
+                foreach (var source in newSources) db.Insert(source);
+                foreach (var profile in newProfiles) db.Insert(profile);
+                ct.ThrowIfCancellationRequested();
+            }).ConfigureAwait(false);
+            createdFiles.Clear();
+        }
+        finally
+        {
+            foreach (var orphan in createdFiles)
+            {
+                try { File.Delete(orphan); } catch { }
+            }
+        }
+
+        if (newProfiles.Count > 0)
+            RemoveUndoEntries(p => !p.IsSub && newProfiles.Any(n => SameConnection(p, n)));
+        await RefreshEgressAllowlistAsync().ConfigureAwait(false);
+
+        var parts = new List<string>();
+        if (newProfiles.Count > 0) parts.Add(Count(newProfiles.Count, "connection") + " imported");
+        if (newSources.Count > 0) parts.Add(Count(newSources.Count, "subscription") + " imported");
+        if (duplicates > 0) parts.Add(Count(duplicates, "duplicate") + " skipped");
+        if (invalid > 0) parts.Add($"{invalid} invalid");
+        Toast?.Invoke($"From {safeLabel}: " + string.Join(" · ", parts));
+    });
+
     [GeneratedRegex(@"[\r\n]+|(?<!\s)\s+(?=[a-zA-Z][\w+.-]*://)", RegexOptions.CultureInvariant, 1000)]
     private static partial Regex LinkSeparator();
 
